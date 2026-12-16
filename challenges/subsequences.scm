@@ -1,0 +1,6 @@
+(define (embeddings xs pattern)
+  (cond ((null? pattern) 1)
+        ((null? xs) 0)
+        (else (+ (embeddings (cdr xs) pattern)
+                 (if (= (car xs) (car pattern))
+                     (embeddings (cdr xs) (cdr pattern)) 0)))))

@@ -1,0 +1,7 @@
+(import (chezscheme))
+(load "lisp/core.ss")
+(load "lisp/machine.ss")
+(define f (cadr (restore "out/collections.img")))
+(define replies (map (lambda (v) (cadr (advance (apply-value f v '())))) '(9 4 9)))
+(assert (equal? replies '(99 #t 99)))
+(printf "Restored a closure capturing an array, hash map and set   ~s~%" replies)

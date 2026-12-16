@@ -1,0 +1,12 @@
+(import (chezscheme))
+(load "lisp/core.ss")
+(load "lisp/machine.ss")
+(define saved (cadr (restore "out/recursive.img")))
+(define results
+  (map (lambda (x)
+         (let ([end (advance (apply-value saved x '()))])
+           (assert (eq? 'done (car end)))
+           (cadr end)))
+       '(-10 0 1/3)))
+(assert (equal? results '(#f #f #t)))
+(printf "~%Restored the closure from one saved state, then tried -10, 0 and 1/3   ~s~%" results)

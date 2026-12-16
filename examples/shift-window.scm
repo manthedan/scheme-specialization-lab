@@ -1,0 +1,12 @@
+(begin
+  (define (search xs a b c d)
+    (if (null? xs)
+        (positive? (+ a b))
+        (let ((x (car xs)) (tail (cdr xs)))
+          (if (= x 2)
+              (search tail b a c d)
+              (if (= x 0)
+                  (search tail d a b c)
+                  (or (search tail d a b c)
+                      (search tail (+ d x) a b c)))))))
+  (define (can-land? xs) (search xs 0 0 0 0)))

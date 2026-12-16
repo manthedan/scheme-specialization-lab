@@ -1,0 +1,103 @@
+(load "experiments.ss")
+
+(define (rejects? thunk)
+  (guard (ex [(error? ex) #t]) (thunk) #f))
+(define (exec e) (guest-result (start e)))
+(define (typed e) (facts (check e)))
+(define (result p x) (guest-result (tower-start p x)))
+
+;; The two axes are independent. Latent effects aren't demanded on capture.
+(assert (equal? (typed '(persistent (lambda (x Num) (+ (clock) x))))
+                '(Static Persistent (-> Num Num (clock) Persistent) (needs))))
+(assert (equal? (typed '(let ((x (clock))) (persistent (lambda (y Num) (+ x y)))))
+                '(Dynamic Persistent (-> Num Num () Persistent) (needs clock))))
+(assert (equal? (typed '(if (< 1 2) (static (* 3 7)) (clock)))
+                '(Static Persistent Num (needs))))
+(assert (equal? (expression (check '(static (* 3 7)))) 21))
+(assert (equal? (effects (check '((rec f (n Num) Num
+                                       (if (< n 1) (clock) (f (- n 1)))) 2))) '(clock)))
+(assert (equal? (cadr (prepare '(+ (dynamic 1) 2) '(plain))) '(let ((v1 1)) (+ v1 2))))
+(for-each
+  (lambda (e) (assert (rejects? (lambda () (check e)))))
+  '((static (clock)) (static (dynamic 1)) (read-file 2)
+    (if 1 2 3) (if #t 2 "wrong") (+ 1 #f) ((lambda (x Num) x) "s")
+    (let ((car (lambda (x Num) x))) (car 4))
+    (persistent (fresh "id"))
+    (let ((token (fresh "id"))) (persistent (lambda (y Token) (same? token y))))))
+(define local (advance (start '(let ((t (fresh "id"))) (lambda (v) (same? t v))))))
+(assert (not (portable? local)))
+(assert (rejects? (lambda () (checkpoint "out/local.img" local))))
+(assert (portable? (advance (start '(let ((t (fresh "id"))) (lambda (v) v))))))
+(assert (eq? #t (exec '(let ((t (fresh "id"))) (same? t t)))))
+(assert (eq? #f (exec '(same? (fresh "id") (fresh "id")))))
+
+;; A source closure and a suspended machine are both ordinary saved values.
+(define closure (advance (start '(let ((a 8)) (lambda (x) (+ a x))))))
+(checkpoint "out/closure.img" closure)
+(assert (= 12 (guest-result (apply-value (cadr (restore "out/closure.img")) 4 '()))))
+(define pilot '(let ((f (lambda (y) (* y y))) (x 4))
+                 (if (< x 6) (+ (f x) (f 2)) 0)))
+(let loop ([s (start pilot)])
+  (assert (= 20 (guest-result s) (exec (specialize-rest s))))
+  (unless (stopped? s) (loop (step s))))
+(assert (= 40320 (guest-result (restore "out/factorial.img"))))
+
+;; Reusing a state doesn't mutate its frames. Reject replies of the wrong
+;; type, invalid random samples, divergent histories, and trailing events.
+(define origin (advance (start weather)))
+(define tape (cadr (record-run origin morning)))
+(assert (= (replay origin tape) 42))
+(assert (rejects? (lambda () (replay origin (cdr tape)))))
+(assert (rejects? (lambda () (replay origin (append tape tape)))))
+(assert (rejects? (lambda () (replay origin '((clock #f 8) (read-file "other" "2"))))))
+(assert (rejects? (lambda () (resume origin "no"))))
+(assert (rejects? (lambda () (resume (resume origin 8) 10))))
+(assert (rejects? (lambda () (resume (resume (waiting 18) 5) 6))))
+(assert (rejects? (lambda () (advance (start '(random 0))))))
+(assert (rejects? (lambda () ((live-world '() '()) 'read-file "missing"))))
+(call-with-output-file "out/forecast.txt" (lambda (out) (display "2" out)) 'replace)
+(define live (live-world '(("forecast" . "out/forecast.txt")) '(("reading" . 5))))
+(assert (equal? (live 'read-file "forecast") "2"))
+(define live-run (record-run origin live))
+(assert (= (car live-run) (replay origin (cadr live-run))))
+
+;; Differential tests over snapshots, compiled continuations, interpreter
+;; towers, varying worlds, and arithmetic semantics. Compare full tapes.
+(define checked-weather (expression (check weather)))
+(for-each
+  (lambda (modes)
+    (let* ([term (tower checked-weather modes)] [after (collapse term)])
+      (for-each
+        (lambda (w)
+          (assert (equal? (record-run (tower-start term 0) w)
+                          (record-run (start after) w))))
+        (list morning evening))))
+  '(() (plain) (plain plain) (dual plain) (trace plain) (dual trace)))
+(define morning-native (run (native-body (specialize-rest (waiting 8)))))
+(define dual-code (cadr (prepare weather '(dual plain))))
+(for-each
+  (lambda (hour)
+    (let* ([s (waiting hour)] [residual (core (specialize-rest s))])
+      (for-each
+        (lambda (v)
+          (let* ([w (world hour '(("forecast" . "2")) 3 (list (cons "reading" v)))]
+                 [score (+ (* v v) (* 3 v) 2 (if (< hour 12) 0 3))])
+            (assert (equal? (record-run (answer s v) w)
+                            (record-run (tower-start residual v) w)))
+            (assert (equal? (car (record-run (start dual-code) w)) (cons score (+ (* 2 v) 3))))
+            (when (< hour 12) (assert (= score (morning-native v))))))
+        '(-3 -1/2 0 5 7 100))))
+  '(0 8 11 12 18 23))
+
+(define dyn-rec '((rec f (n) (if (< n 2) 1 (* n (f (- n 1))))) x))
+(assert (= 720 (result (core (collapse (tower dyn-rec '(plain plain)))) 6)))
+(assert (equal? '(720 . 1044) (result (core (collapse (tower dyn-rec '(dual plain)))) 6)))
+(assert (rejects? (lambda () (collapse (core '((rec f (x) (f x)) 1)) 50))))
+(assert (equal? (collapse (tower polynomial '(plain plain plain))) polynomial))
+(assert (equal? (collapse (tower '(let ((x (clock))) (+ x x)) '(plain)))
+                '(let ((v1 (clock))) (+ v1 v1))))
+(assert (equal? (experiment '(dual plain) morning)
+                '((42 . 13) ((clock #f 8) (read-file "forecast" "2") (input "reading" 5)))))
+(assert (= 40 (guest-result (guest-call (binary-program interpreter)
+                                        (compose (affine 3 1) (affine 2 5)) 4))))
+(display "All snapshot, type, effect, replay, tower and specialization checks passed.\n")

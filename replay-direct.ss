@@ -1,0 +1,15 @@
+(import (chezscheme))
+(load "lisp/core.ss")
+(load "lisp/machine.ss")
+(define analyzer (cadr (restore "out/direct-query.img")))
+(define (ask-saved block)
+  (let ([s (advance (apply-value analyzer block '()))])
+    (assert (eq? (car s) 'done))
+    (cadr s)))
+;; Port zero starts in the observed half. After 32 rotations it is out.
+(define away (make-list 32 'rotate))
+(define answers
+  (map ask-saved (list '() away (append away '((repeat (rotate))))
+                        '((repeat ((either (rotate) (exchange)))) dispatch))))
+(assert (equal? answers '(#t #f #t #t)))
+(printf "Replayed the saved analyzer without discovery or source tables. Answers ~s.~%" answers)

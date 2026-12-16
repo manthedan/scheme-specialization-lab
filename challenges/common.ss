@@ -1,0 +1,18 @@
+;; Baselines and generated code both run inside the same guest CEK.
+;; Keyed tasks include building the index and answering n queries.
+(define (original-challenge src kind)
+  (let ([f (struct-original (struct-definitions src (if (binary-task? kind) 2 1)))])
+    (if (query-batch? kind)
+        `(let ((scan ,f))
+           (lambda (rows) (lambda (queries)
+             ((rec loop (xs)
+                (if (null? xs) '() (cons (scan rows (car xs)) (loop (cdr xs))))) queries))))
+        f)))
+(define (challenge-work f args)
+  (let ([extra 0])
+    (parameterize ([on-collection-work (lambda (n) (set! extra (+ extra n)))])
+      (let ([m (measure (apply guest-call f args) morning '=)])
+        (list (car m) (+ extra (cadr m)))))))
+(define (within-target? growth costs)
+  (let ([limit (case growth [(square) 46/10] [(linear) 23/10] [(n-log-n) 27/10])])
+    (and (<= (cadr costs) (* limit (car costs))) (<= (caddr costs) (* limit (cadr costs))))))

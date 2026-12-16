@@ -1,0 +1,123 @@
+(load "experiments.ss")
+
+(define (typed-term expr) (core (expression (check expr))))
+(define (run-with t w) (record-run (start-core t '()) w))
+(define (agree expr worlds)
+  (let* ([term (typed-term expr)] [plain (core (collapse/basic term))]
+         [fast (core (collapse term))])
+    (for-each (lambda (w)
+                (let ([ref (run-with term w)])
+                  (assert (equal? ref (run-with plain w)))
+                  (assert (equal? ref (run-with fast w))))) worlds)))
+
+;; Exhaust every member of the abstract domain in a small finite universe.
+(define coordinates '(-3 -2 -1 0 1 2 3))
+(define intervals
+  (apply append
+    (map (lambda (a)
+           (map (lambda (b) (cons a b)) (filter (lambda (b) (<= a b)) coordinates)))
+         coordinates)))
+(define (inside? x r) (<= (car r) x (cdr r)))
+(for-each
+  (lambda (a)
+    (for-each
+      (lambda (b)
+        (for-each
+          (lambda (x)
+            (for-each
+              (lambda (y)
+                (for-each
+                  (lambda (op)
+                    (assert (inside? (perform op (list x y)) (arithmetic-range op a b))))
+                  '(+ - *))
+                (for-each
+                  (lambda (op)
+                    (let* ([v (perform op (list x y))] [p (prove op a b)]
+                           [facts (refine (list (cons 'x a) (cons 'y b)) (list op 'x 'y) v)])
+                      (assert (or (eq? p 'unknown) (eq? p v)))
+                      (assert (inside? x (bounds 'x facts)))
+                      (assert (inside? y (bounds 'y facts)))))
+                  '(< =)))
+              (filter (lambda (v) (inside? v b)) coordinates)))
+          (filter (lambda (v) (inside? v a)) coordinates)))
+      intervals))
+  intervals)
+(assert (not (bounds +nan.0 '())))
+(assert (not (bounds 1.0 '())))
+(assert (not (bounds '(input "d") '())))
+(assert (equal? (bounds '(if (< x 3) (+ x 10) (+ x 20)) '((x 0 . 5))) '(10 . 25)))
+
+(define all-rolls (map (lambda (n) (world 11 '() n '())) (iota 6)))
+(define ranges (read-one "examples/ranges.lisp"))
+(define expected '(let ((v1 (random 6)) (v2 (if (< v1 3) (+ v1 10) (+ v1 20)))) v2))
+(assert (equal? (collapse (typed-term ranges)) expected))
+(assert (equal? (cadr (prepare ranges '(plain plain))) expected))
+(agree ranges all-rolls)
+(agree '(let ((x (random 6))) (if (= x 2) (< (* -3 x) -5) (= x 6))) all-rolls)
+(agree '(let ((x (random 6)) (y (if (< x 3) (+ x 10) (+ x 20))))
+          (if (< y 26) y (input "impossible"))) all-rolls)
+(agree '(if (< (random 1) 1) 7 (input "impossible")) (list (car all-rolls)))
+(assert (equal? (collapse (typed-term '(* (random 6) 0)))
+                '(let ((v1 (random 6))) 0)))
+(agree '(* (random 6) 0) all-rolls)
+;; Unknown Num values may be inexact or NaN. Keep this multiply.
+(assert (equal? (collapse (typed-term '(* (input "a") 0)))
+                '(let ((v1 (input "a"))) (* v1 0))))
+(define waiting-for-roll (advance (start ranges)))
+(define rest (core (specialize-rest waiting-for-roll)))
+(for-each
+  (lambda (n)
+    (assert (equal? (resume waiting-for-roll n) (advance (tower-start rest n)))))
+  (iota 6))
+
+;; Repeated calls share arithmetic but never share a trace, random draw,
+;; clock request, allocation or binding produced inside another branch.
+(define seq-source (read-one "examples/sequence.lisp"))
+(define seq-term (typed-term seq-source))
+(define seeds (world 1 '() 2 '(("a" . 2) ("b" . 5))))
+(agree seq-source (list seeds (world 8 '() 0 '(("a" . -1/3) ("b" . 2/3)))))
+(define (additions term) (caddr (measure (start-core term '()) seeds '+)))
+(assert (= 232 (additions seq-term) (additions (core (collapse/basic seq-term)))))
+(assert (= 11 (additions (core (collapse seq-term)))))
+(define large (typed-term (list 'let (cadr seq-source) (list (caaddr seq-source) 50))))
+(assert (= 49 (additions (core (collapse large 10000)))))
+(define fx '(let ((f (rec f (n Num) Num (if (< n 1) (random 6) (f (- n 1))))))
+              (+ (f 1) (f 1))))
+(agree fx all-rolls)
+(assert (= 2 (length (cadr (run-with (core (collapse (typed-term fx))) seeds)))))
+(agree '(let ((f (rec f (n Num) Num (trace (+ n 1))))) (+ (f 2) (f 2))) (list seeds))
+(agree '(let ((v (random 6)) (f (rec f (n Num) Num (+ n v))))
+          (+ (if (< v 3) (f 2) (+ 1 (f 2))) (f 2))) all-rolls)
+(agree '(let ((v (random 6)) (f (rec f (n Num) Num (+ n v)))
+              (g (rec g (n Num) Num (* n v))))
+          (+ (f 2) (g 2))) all-rolls)
+
+;; Cross-check both scanners against an independent substring oracle.
+(define (contains? pat text)
+  (let ([m (string-length pat)] [n (string-length text)])
+    (let loop ([i 0])
+      (and (<= (+ i m) n)
+           (or (string=? pat (substring text i (+ i m))) (loop (+ i 1)))))))
+(define (strings n)
+  (if (zero? n) '("")
+      (let ([xs (strings (- n 1))])
+        (cons "" (append (map (lambda (s) (string-append "a" s)) xs)
+                         (map (lambda (s) (string-append "b" s)) xs))))))
+(define pairs 0)
+(define (verify pat texts)
+  (let* ([machine (specialize-search pat)] [fast (eval (scanner-source machine))]
+         [meter (measured-scanner machine)])
+    (for-each
+      (lambda (text)
+        (let ([wanted (contains? pat text)] [measured (meter text)])
+          (assert (eq? wanted (naive-search pat text)))
+          (assert (eq? wanted (fast text)))
+          (assert (eq? wanted (car measured)))
+          (assert (<= (cdr measured) (length (bytes-of text))))
+          (set! pairs (+ 1 pairs))))
+      texts)))
+(define texts (strings 7))
+(for-each (lambda (p) (verify p texts)) (strings 4))
+(for-each (lambda (p) (verify p '("" "abc" "λabλ" "λ🙂" "🙂🙂" "aaabaab" "abababaca" "βéλa")))
+          '("ababaca" "aaa" "λ" "λ🙂" "🙂" "éλ" "λa"))
+(printf "Interval, branch, sharing, effect and ~a search checks passed.~%" pairs)

@@ -1,0 +1,31 @@
+;; Board I/O and examples. All inference and search live in the generic
+;; colouring compiler. Compile once and reuse the plan for every board.
+(define sudoku-example "030070900602090000000340000009000403026000000000900806000530004007000600005080070")
+(define sudoku-classic "530070000600195000098000060800060003400803001700020006060000280000419005000080079")
+(define sudoku-hard    "100007090030020008009600500005300900010080002600004000300000010040000007007000300")
+(define sudoku-x-example "000050700608010000004080000700800500030000000900000400000900007067500000000000030")
+(define sudoku-x-plan (delay (discover (read-one "examples/sudoku-x.scm"))))
+(define sudoku-source (read-one "examples/sudoku.scm"))
+(define sudoku-plan (discover sudoku-source))
+(define sudoku-engine (cover-native sudoku-plan))
+
+(define (sudoku-board input)
+  (define (bad) (error 'sudoku "expected 81 digits, with 0 or . for blanks"))
+  (define (digit c)
+    (cond [(char=? c #\.) 0] [(char<=? #\0 c #\9) (- (char->integer c) (char->integer #\0))]
+          [else (bad)]))
+  (let ([board (if (string? input) (map digit (remp char-whitespace? (string->list input))) input)])
+    (unless (and (list? board) (= (length board) 81)
+                 (for-all (lambda (x) (and (fixnum? x) (<= 0 x 9))) board)) (bad))
+    board))
+(define (sudoku-solve input) (cadr (sudoku-engine (sudoku-board input) 1 #f)))
+(define (sudoku-analyze input) (sudoku-engine (sudoku-board input) 2 #t))
+
+(define (sudoku-print board)
+  (let loop ([xs board] [i 0])
+    (unless (null? xs)
+      (when (and (> i 0) (zero? (modulo i 27))) (display "------+-------+------\n"))
+      (when (memv (modulo i 9) '(3 6)) (display "| "))
+      (display (if (= (car xs) 0) "." (car xs)))
+      (if (= (modulo i 9) 8) (newline) (display " "))
+      (loop (cdr xs) (+ i 1)))))

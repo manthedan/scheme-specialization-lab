@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time complexity of 160 recursive Scheme programs</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fbfbf8;color:#182b32;font:15px/1.5 system-ui,sans-serif}main,header{max-width:1370px;margin:auto;padding:0 4vw}
+header{padding-top:42px}.kicker,small,h4{font:600 12px/1.4 ui-monospace,monospace;letter-spacing:.055em;text-transform:uppercase;color:#526e75}
+h1,h2{font-family:Georgia,serif;letter-spacing:-.03em;font-weight:500;line-height:1.12}h1{font-size:clamp(34px,4.3vw,63px);margin:10px 0 17px}h2{font-size:27px;margin:36px 0 12px}
+header p,details{max-width:920px}summary{cursor:pointer;font-weight:600;color:#126148}details{margin:12px 0 20px}details p{margin:9px 0}
+nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fbfbf8;position:sticky;top:0;padding:12px 0;border-block:1px solid #bacbc8;z-index:2}
+input,select{font:inherit;color:inherit;max-width:100%;background:white;border:1px solid #a9bdba;padding:9px 11px;border-radius:6px}
+input{flex:1;min-width:160px}output{font-weight:600;font-variant-numeric:tabular-nums}
+table{table-layout:fixed;width:100%;border-collapse:collapse;font-size:14px;text-align:left}
+thead th{font-size:12px;font-weight:600;background:#e4ede9;color:#365155}th,td{padding:12px 9px;vertical-align:top;border-bottom:1px solid #d9e2df;overflow-wrap:anywhere}
+th:first-child{width:23%}th:nth-child(2){width:15%}th:nth-child(3){width:16%}th:last-child,.ratio{width:10%;text-align:right}
+button{font:600 14px/1.5 system-ui,sans-serif;color:#185672;background:none;text-align:left;padding:0;border:none;cursor:pointer;overflow-wrap:anywhere;max-width:100%}
+button:hover{text-decoration:underline}small{display:block;font-size:11px}small:before{content:'+  '}[aria-expanded=true] small:before{content:'−  '}
+.naive,.special,.ratio{font:500 15px/1.5 ui-monospace,monospace;font-variant-numeric:tabular-nums}.special,[data-state=win] .ratio{color:#076548}.ratio{font-size:14px}
+[data-state=unsupported] .special,[data-state=unsupported] .ratio{color:#687776}[data-state=slower] .ratio{color:#904307}
+.row:hover,.more{background:#f0f5f2}.code{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.meta{font-variant-numeric:tabular-nums;font-weight:600}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,monospace}h4{margin:16px 0 6px}
+footer{margin:30px 0 52px;color:#435c61;font-size:13px}
+[hidden]{display:none!important}
+@media(max-width:810px){nav{position:static}thead{display:none}table,tbody,th,td,.code{display:block;width:100%}tr.row{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;border-top:1px solid #c8d6d3;padding:14px 0}
+.row th,.why,.ratio{grid-column:1/-1}td,th,th:first-child,td.ratio{text-align:left;width:100%;border:0;padding:0}
+small{display:inline;margin-right:10px}button{font-size:16px}.naive:before,.special:before,.ratio:before{display:block;font:12px system-ui;color:#526e75}.naive:before{content:'Naive time'}.special:before{content:'Specialized time'}.ratio:before{content:'Original / generated work  ';display:inline}.more{display:block;padding:14px}.why{margin:4px 0}.code>div{min-width:0}}
+@media print{body{background:white;font-size:10pt}nav,details,footer,.more{display:none!important}header,main{padding:0}h2{break-after:avoid}tr{break-inside:avoid}button{color:inherit}small:before{content:''}table,button,.naive,.special,.ratio{font-size:9pt}td,th{padding:5px}}
+</style></head><body>
+<header><div class="kicker">Scheme · Compiler experiments</div>
+<h1>What changed the running time?</h1>
+<p>Of 160 recursive programs, <strong>133 met their growth targets</strong> and <strong>123 used less work</strong> on the shared comparison input. Open a program to see both implementations, its derived plan and the recorded counts.</p>
+<p>Times are worst-case analytical bounds under unit-cost arithmetic. The work ratio divides original by generated work at one size. A ratio above 1 means less measured work. <strong>†</strong> assumes short hash buckets. <strong>R</strong> counts reachable values summed over stages.</p>
+<details><summary>Input sizes, notation and limits</summary>
+<p>n counts elements or tree nodes. Both sequences have length n except where stated. Query batches include building an index and answering n queries. Tree bounds include skewed shapes. Ordered maps cost O(log(d+1)) per operation for d distinct keys.</p>
+<p>φ, ρ, τ, λ and κ are about 1.618, 1.466, 1.839, 1.380 and 1.755. Bitmap bounds assume nonnegative integer shifts. R can be quadratic with bounded integer values or exponential with unrestricted weights. For † rows, multiply by the largest collision bucket size, at least one, for a conservative upper bound.</p>
+<p>Knapsack uses positive integers and capacity 20. The recursion can choose at most 20 items, then scans to the end. Negative or fractional costs fall back to the original. Persistent arrays cost logarithmic time in the capacity.</p>
+<p>P covers the original 20. A covers 100 further programs after tuning. B covers 40 additional tests. Work counts CEK transitions and collection operations. Compilation, garbage collection and the general bit cost of arithmetic are excluded. Growth was sampled at 32, 64 and 128. No plan means no specialized implementation was produced.</p></details></header>
+<main>
+<nav aria-label="Report filters">
+<input type="search" id="search" aria-label="Search programs and explanations" placeholder="Find a program, bound or technique">
+<select id="family" aria-label="Problem family"><option value="">All families</option></select>
+<select id="status" aria-label="Measured result"><option value="">All outcomes</option><option value="win">Less work</option><option value="slower">More work</option><option value="unsupported">No plan</option></select>
+<output id="number" aria-live="polite">160 programs</output>
+</nav>
+<!-- TABLES -->
+<footer>Source and measured work are embedded in this report. The repository’s COMPLEXITY.md contains the derivations and links to the original definitions.</footer>
+</main>
+<script>
+const byId=id=>document.getElementById(id), families=[...document.querySelectorAll('section')];
+const groups=byId('family'), query=byId('search'), result=byId('status');
+for(const section of families){
+  let family=section.querySelector('h2').textContent;
+  groups.add(new Option(family,family));
+  section.dataset.family=family;
+  for (const b of section.querySelectorAll('button')){
+    const panel=byId(b.getAttribute('aria-controls'));
+    b.onclick=()=>{panel.hidden=!panel.hidden;b.setAttribute('aria-expanded',String(!panel.hidden))};
+  }
+}
+function show(){
+  const q=query.value.trim().toLowerCase();let n=0;
+  for(const section of families){
+    let used=0;
+    for(const row of section.querySelectorAll('tbody')){
+      const text=row.querySelector('.row').innerText || row.querySelector('.row').textContent;
+      row.hidden=!!((groups.value&&groups.value!==section.dataset.family)||(result.value&&result.value!==row.dataset.state)||!(text+' '+row.dataset.plan).toLowerCase().includes(q));
+      if(!row.hidden)used++;
+    }
+    section.hidden=!used;n+=used;
+  }
+  byId('number').textContent=n+' program'+(n===1?'':'s');
+}
+for (const el of [groups,query,result])el.addEventListener('input',show);
+</script></body></html>

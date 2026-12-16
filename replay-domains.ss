@@ -1,0 +1,12 @@
+(import (chezscheme))
+(load "lisp/core.ss")
+(load "lisp/machine.ss")
+(define saved (cadr (restore "out/variance.img")))
+(define futures
+  (map (lambda (item)
+         (let ([s (advance (apply-value saved item '()))])
+           (assert (eq? (car s) 'done))
+           (cadr s)))
+       '(4 8)))
+(assert (equal? futures '(5/4 29/4)))
+(printf "Restored variance closure, prepending 4 or 8   ~s~%" futures)

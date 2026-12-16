@@ -1,0 +1,31 @@
+(define counter-learner (read-one "lisp/branches/chain.scm"))
+
+;; A chain that the heuristic did not find costs only an optimization.
+;; A chain that passes these checks proves a bisimulation from the start.
+(define (verify-chain machine initial candidate)
+  (guard (ex [else #f])
+    (let* ([states (car candidate)] [threshold (cadr candidate)] [rules (cddr candidate)]
+           [n (length states)] [ix (iota n)])
+      (and (<= 1 n (+ 1 (atoms machine))) (= (car states) initial)
+           (equal? (map car rules) (map car (cdr machine)))
+           (fixnum? threshold) (<= 0 threshold n)
+           (for-all (lambda (state i)
+                      (and (in-mask? state (atoms machine))
+                           (eq? (>= i threshold) (possible? (car machine) state)))) states ix)
+           (for-all
+             (lambda (rule)
+               (let ([d (cdr rule)])
+                 (and (fixnum? d) (<= 0 d (- n 1))
+                      (for-all (lambda (s i)
+                                 (= (list-ref states (min (- n 1) (+ i d)))
+                                    (relation-step machine (car rule) s))) states ix))))
+             rules)))))
+(define (derive-chain machine initial)
+  (let ([proposal (guest-result (guest-call counter-learner machine initial))])
+    (and (verify-chain machine initial proposal) proposal)))
+(define (chain-step model proof chain)
+  (define cap (- (length (car chain)) 1))
+  (define (render op)
+    (let ([d (lookup op (cddr chain))])
+      (cond [(zero? d) 'state] [(= cap d) cap] [else `(min ,cap (+ state ,d))])))
+  `(lambda (item) (lambda (state) ,(support-select model proof render))))

@@ -1,0 +1,7 @@
+(define (common left right)
+  (cond ((null? left) 0)
+        ((null? right) 0)
+        ((= (car left) (car right))
+         (+ 1 (common (cdr left) (cdr right))))
+        (else (max (common left (cdr right))
+                   (common (cdr left) right)))))

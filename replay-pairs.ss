@@ -1,0 +1,7 @@
+(load "loom.ss")
+(define saved (read-one "out/pairs.scm"))
+(define query (compile-pair-query (car saved)))
+(define state (cadr saved))
+(define answers (map query (list state (pair-insert state 'y 2) (pair-insert state 'y 5))))
+(assert (equal? answers '(10 12 30)))
+(printf "Restored stream and two independent futures   ~s~%" answers)

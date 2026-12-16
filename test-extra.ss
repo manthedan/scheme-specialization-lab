@@ -1,0 +1,15 @@
+(import (chezscheme))
+(define baseline (call-with-input-file "challenges/extra-baseline.scm" read))
+(define current (call-with-input-file "out/extra.scm" read))
+(define (pass? r) (eq? (caddr r) 'pass))
+(define (win? r) (and (pass? r) (< (list-ref r 6) (list-ref r 5))))
+(unless (= 40 (length current) (length baseline)) (error 'extra "expected 40 tasks"))
+(for-each
+ (lambda (old)
+   (let ([r (assq (car old) current)])
+     (unless (and r (eq? (cadr r) (cadr old)) (equal? (list-head (cdddr r) 2) (list-head (cdddr old) 2))
+                  (or (not (pass? old)) (pass? r)) (or (not (win? old)) (win? r)))
+       (error 'extra "missing task, changed group, changed target or lost win" old r))))
+ baseline)
+(printf "Additional suite retained ~a passes and ~a shared-size wins.~%"
+        (length (filter pass? current)) (length (filter win? current)))

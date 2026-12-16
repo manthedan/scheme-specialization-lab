@@ -1,0 +1,12 @@
+(import (chezscheme))
+(load "lisp/core.ss")
+(load "lisp/machine.ss")
+(define next (cadr (restore "out/row.img")))
+(define answers
+  (map (lambda (ch)
+         (let ([s (advance (apply-value next (char->integer ch) '()))])
+           (assert (eq? (car s) 'done))
+           (cadr s)))
+       '(#\k #\s)))
+(assert (equal? answers '(3 2)))
+(printf "~%Restored one row in a fresh process. Prepending k or s to itten gives ~s.~%" answers)

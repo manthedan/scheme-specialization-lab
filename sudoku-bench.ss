@@ -1,0 +1,17 @@
+(load "experiments.ss")
+(load "lisp/constraints/sudoku.ss")
+(define graph (colour-graph sudoku-source))
+(define cells-only (apply cover-engine (cover-tables (derive-cover graph 9 '()))))
+(pretty-print (plan-report sudoku-plan))
+(printf "Legal non-clue placements tried before the same first answer~%")
+(printf "Puzzle       Plain DFS    Cells only    Cells + groups   Branching nodes~%")
+(for-each
+  (lambda (name input)
+    (let* ([board (sudoku-board input)] [slow (colour-baseline sudoku-source board)]
+           [simple (cells-only board 1 #f)] [fast (sudoku-engine board 1 #f)])
+      (assert (equal? (car slow) (cadr simple)))
+      (assert (equal? (car slow) (cadr fast)))
+      (printf "~10a ~10d ~13d ~17d ~17d~%" name (cdr slow) (caddr simple) (caddr fast) (cadddr fast))))
+  '(classic groups hard) (list sudoku-classic sudoku-example sudoku-hard))
+(write-cover sudoku-plan "out/sudoku-solver.ss")
+(printf "Wrote a standalone Chez solver to out/sudoku-solver.ss~%")

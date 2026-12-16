@@ -1,0 +1,17 @@
+;; REPL entry point. The worlds below are deliberately deterministic.
+(load "loom.ss")
+(define weather (read-one "examples/weather.lisp"))
+(define polynomial (read-one "examples/polynomial.lisp"))
+(define factorial (read-one "examples/factorial.lisp"))
+(define morning (world 8 '(("forecast" . "2")) 3 '(("reading" . 5))))
+(define evening (world 18 '(("forecast" . "2")) 3 '(("reading" . 5))))
+(define (resume state value) (advance (answer state value)))
+(define (waiting hour)
+  (let* ([s (advance (start (expression (check weather))))]
+         [file (resume s hour)])
+    (resume file "2")))
+(define (experiment modes handler)
+  (record-run (start (cadr (prepare weather modes))) handler))
+(define (count-steps state)
+  (let loop ([s state] [n 0])
+    (if (stopped? s) n (loop (step s) (+ n 1)))))

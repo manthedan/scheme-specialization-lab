@@ -1,0 +1,21 @@
+;; No lab.ss, host eval, or pre-generated compiler in this process.
+(import (chezscheme))
+(load "lisp/core.ss")
+(load "lisp/machine.ss")
+(load "lisp/intervals.ss")
+(load "lisp/domains.ss")
+(load "lisp/stage.ss")
+(load "lisp/resume.ss")
+(load "lisp/bootstrap.ss")
+
+(define generator (guest-result (restore "out/bootstrap.img")))
+(define compiler (guest-result (guest-call (unary-program generator)
+                                          (call-with-input-file "interpreter.scm" read))))
+(define remaining (specialize-rest (restore "out/morning.img")))
+(define program (guest-result (guest-call (unary-program compiler) (list remaining '(x . input)))))
+(define result (guest-result (guest-call (unary-program program) 5)))
+(assert (= result 42))
+(call-with-output-file "out/generated.scm"
+  (lambda (out) (write (list generator compiler program) out) (newline out))
+  'replace)
+(printf "Restored self-application   generator -> compiler -> morning program -> ~a~%" result)

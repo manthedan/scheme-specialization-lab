@@ -1,0 +1,27 @@
+;; This is a program in the language it evaluates. An environment is a
+;; function from names to values. The two free hooks, literal and resolve,
+;; are themselves written in the object language (see tower.ss).
+(rec evaluate (term)
+  (lambda (env)
+    (if (symbol? term)
+        (env term)
+        (let ((tag (car term))
+              (a (car (cdr term))))
+          (if (eq? tag 'quote)
+              (literal a)
+              (if (eq? tag 'prim)
+                  (resolve ((evaluate a) env))
+                  (let ((b (car (cdr (cdr term)))))
+                    (if (eq? tag 'app)
+                        (((evaluate a) env) ((evaluate b) env))
+                        (let ((c (car (cdr (cdr (cdr term))))))
+                          (if (eq? tag 'if)
+                              (if ((evaluate a) env)
+                                  ((evaluate b) env)
+                                  ((evaluate c) env))
+                              ;; (fun optional-self parameter body)
+                              (rec self (value)
+                                ((evaluate c)
+                                 (lambda (key)
+                                   (if (eq? key b) value
+                                       (if (eq? key a) self (env key))))))))))))))))
