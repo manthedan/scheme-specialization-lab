@@ -1,0 +1,18 @@
+Guest bootstrap 2471361. Self-cleanup 53082. Generator regeneration verified.
+Layers / original CEK / collapsed / cleaned, generating the order compiler
+0 (12830 16760 13720)
+1 (589013 16760 13720)
+2 (32129768 16760 13720)
+Clean target / (direct collapsed self-cleaned) / identity calls
+cleaner (42244 53082 44972) 1622
+generator (167370 209570 177970) 6320
+Interpreter / (direct collapsed cleaned) / identity calls
+specializer (66231 86506 70941) 3113
+closures (41506 53836 43696) 2028
+order (12830 16760 13720) 608
+proof (12545 16425 13435) 598
+transfers (16775 21980 18005) 795
+monitor (27635 36305 29855) 1290
+2730 monitor comparisons. Residual of (always (or (< reading 1) (= reading 2)))
+(if (null? x) (quote #t) (if (if (< (car x) (quote 1)) (quote #t) (= (car x) (quote 2))) (loop (cdr x)) (quote #f)))
+Guest cleanup and effect checks passed.

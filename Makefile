@@ -9,7 +9,7 @@ demo:
 	@$(SCHEME) --script demo.ss
 	@$(SCHEME) --script replay.ss
 
-test: demo worlds optimize upgrade pairs domains recursive structural collections challenges arena-test stress extra-test reflect research-test direct-test branches-test sudoku-test
+test: demo worlds optimize upgrade pairs domains recursive structural collections challenges arena-test stress extra-test reflect research-test direct-test branches-test sudoku-test self-optimize
 	@$(SCHEME) --script test.ss
 	@$(SCHEME) --script test-worlds.ss
 	@$(SCHEME) --script test-optimize.ss
@@ -167,3 +167,14 @@ sudoku-bench:
 sudoku-test: sudoku-bench
 	@$(SCHEME) --script test-sudoku.ss
 	@$(SCHEME) --script replay-sudoku.ss
+
+.PHONY: self-optimize
+self-optimize:
+	@mkdir -p out
+	@$(SCHEME) --script self-optimize.ss > out/self-optimize.txt
+	@cat out/self-optimize.txt
+
+.PHONY: paper-check
+paper-check: test report arena-first direct-compare
+	@cmp paper/self-optimize.txt out/self-optimize.txt
+	@echo "The self-application experiment matches the paper transcript."
