@@ -1,4 +1,13 @@
-# The closure is the program
+# Scheme Specialization Lab
+
+**[What can an optimizer learn about its own execution?](PAPER.md)**
+
+Read the working paper on self-application, interpreter towers and the
+discovery of smaller representations. Run `make self-optimize` to put a
+compiler generator under two interpreters, remove the layers, then run
+a guest optimizer on its own code and on the generator.
+
+## The closure is the program
 
 What if loading a saved closure were a compilation step? Its code and most of
 its environment are already known. Only the argument is missing.
