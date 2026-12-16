@@ -3,6 +3,7 @@ Layers / original CEK / collapsed / cleaned, generating the order compiler
 0 (12830 16760 13720)
 1 (589013 16760 13720)
 2 (32129768 16760 13720)
+Fused specialization at depths 0, 1, 2 under default fuel (ok ok limit)
 Clean target / (direct collapsed self-cleaned) / identity calls
 cleaner (42244 53082 44972) 1622
 generator (167370 209570 177970) 6320

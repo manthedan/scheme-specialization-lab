@@ -52,6 +52,22 @@
       (assert (for-all (lambda (r) (equal? (car r) (mix mix-source order-language))) rows))
       (printf "~s ~s~%" depth (map cadr rows))))
   '(0 1 2))
+
+;; Compare staging orders under the same host budget. Here x is still
+;; the language definition, but the tower encloses mix with its own source
+;; fixed instead of the precomputed generator. Only catch the fuel limit.
+(define (fused depth)
+  (guard (ex [(and (who-condition? ex) (eq? (condition-who ex) 'collapse)
+                   (message-condition? ex)
+                   (string=? (condition-message ex)
+                             "static evaluation limit reached (possibly dynamic recursion)"))
+              'limit])
+    (let ([term (residual `(,guest-mix ',mix-source x) depth)])
+      (assert (equal? (execute term order-language) (mix mix-source order-language)))
+      (assert (equal? (execute term mix-source) g))
+      'ok)))
+(printf "Fused specialization at depths 0, 1, 2 under default fuel ~s~%" (map fused '(0 1 2)))
+
 (printf "Clean target / (direct collapsed self-cleaned) / identity calls~%")
 (for-each
   (lambda (label target answer)
