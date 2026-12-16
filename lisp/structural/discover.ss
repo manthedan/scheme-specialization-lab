@@ -6,7 +6,8 @@
   (and (who-condition? ex) (eq? (condition-who ex) 'incrementalize)))
 (load "lisp/branches/compiler.ss")
 (load "lisp/constraints/compiler.ss")
-(define (discover source)
+(load "lisp/branches/transfer.ss")
+(define (discover-before-transfer source)
   (define (try fs)
     (if (null? (cdr fs)) ((car fs) source)
         (guard (ex [(discovery-miss? ex) (try (cdr fs))]) ((car fs) source))))
@@ -19,11 +20,41 @@
                      discover-threshold discover-translations discover-moving-index discover-budget discover-frontier
                      discover-branches discover-tree))]))
 
+;; The transfer and derived passes each see only the preceding portfolio's misses.
+(define (discover-before-derived source)
+  (guard (ex [(and (discovery-miss? ex) (pair? source) (eq? (car source) 'begin)
+                   (list? source) (= 3 (length source)))
+              (discover-transfer source)])
+    (discover-before-transfer source)))
+
+(load "lisp/derived/compiler.ss")
+(load "lisp/derived/refine/compiler.ss")
+(define (discover-before-refinement source)
+  (guard (ex [(and (discovery-miss? ex) (recursive-source? source)) (discover-derived source)])
+    (discover-before-derived source)))
+
+;; Preserve every prior base plan. When a library is installed its
+;; existing lessons get first refusal before the new search as well.
+(define (discover source)
+  (guard (ex [(and (discovery-miss? ex) (recursive-source? source))
+              (discover-refinement source)])
+    (discover-before-refinement source)))
+(define (checked-refinement p)
+  (unless (and (= 4 (vector-length p))
+               (equal? p (derive-refinement (vector-ref p 1))))
+    (error 'plan-program "inconsistent refinement evidence"))
+  (vector-ref p 3))
+
 ;; For an indexed binary function the batch entry takes a list of
 ;; requests. Other plans preserve the original calling convention.
 (define (plan-program p)
   (case (vector-ref p 0)
+    [(tree-modes grid-modes support-strip support-box checkpoints endpoints grouped-scan simulation ordered-region rolling-fold window-registers
+      list-builder indexed-view live-rows live-intervals live-moments live-return live-difference)
+     (derived-program p)]
+    [(refinement) (checked-refinement p)]
     [(cover) (cover-program p)]
+    [(path-summary) (transfer-program p)]
     [(branches) (branch-program p)]
     [(frontier) (frontier-program p)]
     [(membership) (membership-program p)]
@@ -48,7 +79,12 @@
            edges))))
 (define (plan-report p)
   (case (vector-ref p 0)
+    [(tree-modes grid-modes support-strip support-box checkpoints endpoints grouped-scan simulation ordered-region rolling-fold window-registers
+      list-builder indexed-view live-rows live-intervals live-moments live-return live-difference)
+     (list (vector-ref p 0) (vector-ref p 2))]
+    [(refinement) (list (vector-ref p 0) (vector-ref p 2))]
     [(cover) (cover-report p)]
+    [(path-summary) (transfer-report p)]
     [(branches) (branch-report p)]
     [(frontier) (list 'first-hit (list 'accept (vector-ref p 2))
                       (cons 'below-equal-above (vector-ref p 3)) (list 'hit (vector-ref p 5))
@@ -57,9 +93,12 @@
      (list 'suffix-grid (cons 'dependencies (grid-dependencies p))
            (cons 'overlaps (grid-overlaps p))
            (list 'cell (grid-cell p))
-           (if (grid-diagonal? p) '(storage single-diagonal scalar)
-               (list 'storage 'shorter-axis
-                     (if (member '(1 1) (grid-dependencies p)) 'row+lag 'row))))]
+           (cons 'max-reads-per-case (grid-demands p))
+           (case (grid-schedule p)
+             [(diagonal) '(storage single-diagonal scalar)]
+             [(single-path) '(storage single-path no-table)]
+             [else (list 'storage 'shorter-axis
+                         (if (member '(1 1) (grid-dependencies p)) 'row+lag 'row))]))]
     [(moving-index) (list 'moving-index (list 'shift (vector-ref p 2))
                           (list 'key (vector-ref p 3)) (list 'weight (vector-ref p 4)) (vector-ref p 5))]
     [(threshold) (list 'range (vector-ref p 2) (vector-ref p 3)

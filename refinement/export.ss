@@ -1,0 +1,15 @@
+(import (chezscheme))
+(define (read-one path) (call-with-input-file path read))
+(load "lisp/core.ss")
+(load "challenges/manifest.ss")
+(load "challenges/tiers/corpus.ss")
+(call-with-input-file "challenges/tiers/before-refinement.scm"
+  (lambda (in)
+    (call-with-output-file "out/refinement/sources.scm"
+      (lambda (out)
+        (for-each (lambda (task)
+                    (let ([row (read in)])
+                      (assert (eq? (task-name task) (car row)))
+                      (when (eq? (list-ref row 11) 'declined)
+                        (write (task-source task) out) (newline out)))) all-tasks)
+        (assert (eof-object? (read in)))) 'replace)))

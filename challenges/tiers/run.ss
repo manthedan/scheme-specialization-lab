@@ -1,0 +1,55 @@
+(load "experiments.ss")
+(load "teaching/compiler.ss")
+(load "challenges/manifest.ss")
+(load "challenges/common.ss")
+(load "challenges/inputs.ss")
+(load "challenges/oracle.ss")
+(load "challenges/tiers/corpus.ss")
+(load "challenges/tiers/answers.ss")
+(load "challenges/tiers/report.ss")
+(load "challenges/tiers/highlights.ss")
+
+;; Preserve the full earlier portfolio, including its saved lessons.
+;; The new search receives only the source at the final fallback.
+(assert (not (top-level-bound? 'teach-one)))
+(define library (read-one "teaching/first/library.scm"))
+(define (compile-source src)
+  (select-with-lessons src library
+    (lambda (p)
+      (let ([kind (vector-ref p 0)])
+        (list 'base
+              (if (and (eq? kind 'grid) (eq? (grid-schedule p) 'single-path)) 'single-path kind)
+              (plan-program p) (lambda () (plan-report p)))))
+    (lambda (l) (list 'lesson (caar l) (cadr l)))))
+(load "challenges/tiers/measure.ss")
+
+(define (option key)
+  (let ([s (getenv key)]) (and s (not (string=? s "")) (string->symbol s))))
+(define tier (option "TIER"))
+(define cohort (option "COHORT"))
+(define challenge (option "CHALLENGE"))
+(define selected
+  (filter (lambda (t)
+            (and (or (not tier) (eq? tier (task-tier t)))
+                 (or (not cohort) (eq? cohort (task-cohort t)))
+                 (or (not challenge) (eq? challenge (task-name t)))))
+          all-tasks))
+(when (null? selected) (error 'tiers "no matching challenges" tier cohort challenge))
+(define complete? (= (length selected) (length all-tasks)))
+(printf "~24a ~7a ~9a ~18a ~12a ~4a ~10a ~10a~%" "Challenge" "Tier" "Compiler" "Plan" "Outcome" "n" "Original" "Generated")
+(define results
+  (let loop ([ts selected] [rows '()])
+    (if (null? ts) (reverse rows)
+        (let ([row (measure-task (car ts) compile-source)])
+          (apply printf "~24a ~7a ~9a ~18a ~12a ~4d ~10d ~10a~%"
+                 (map (lambda (i) (or (list-ref row i) "-")) '(0 2 9 10 11 6 7 8)))
+          (flush-output-port (current-output-port))
+          (loop (cdr ts) (cons row rows))))))
+(display-summary results)
+(define (save filename write-data)
+  (call-with-output-file (string-append "out/tiers/" (if complete? "" "selection-") filename)
+    write-data 'replace))
+(save "results.scm" (lambda (port) (for-each (lambda (r) (write r port) (newline port)) results)))
+(when complete?
+  (save "SCORES.md" (lambda (port) (write-report results port)))
+  (save "REPORT.md" (lambda (port) (write-highlights results port))))

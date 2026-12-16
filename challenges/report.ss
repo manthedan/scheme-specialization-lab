@@ -1,5 +1,5 @@
 ;; The authored bounds are in COMPLEXITY.md. Join them to the benchmark
-;; results, re-run discovery and embed all code so the report works offline.
+;; results and the matching historical portfolio. Use make tiers for current scores.
 (load "experiments.ss")
 (load "challenges/manifest.ss")
 (define (split line sep)
@@ -40,7 +40,7 @@
          [loc (split (part (cadr s)) #\#)] [row (assq name entries)]
          [source (list-ref row 3)] [values (list-ref row 4)]
          [n (list-ref values 2)] [base (list-ref values 3)] [cost (list-ref values 4)]
-         [plan (guard (ex [(discovery-miss? ex) #f]) (discover source))]
+         [plan (guard (ex [(discovery-miss? ex) #f]) (discover-before-derived source))]
          [state (cond [(not cost) "unsupported"] [(< cost base) "win"] [else "slower"])]
          [tag (if plan (vector-ref plan 0) 'unsupported)])
     (unless (and (not (memq name seen)) (equal? id (cadr row)) (equal? (car loc) (caddr row))

@@ -1,0 +1,40 @@
+--- a/lisp/structural/discover.ss
++++ b/lisp/structural/discover.ss
+@@ -6,8 +6,7 @@
+   (and (who-condition? ex) (eq? (condition-who ex) 'incrementalize)))
+ (load "lisp/branches/compiler.ss")
+ (load "lisp/constraints/compiler.ss")
+-(load "lisp/branches/transfer.ss")
+-(define (discover-before-transfer source)
++(define (discover source)
+   (define (try fs)
+     (if (null? (cdr fs)) ((car fs) source)
+         (guard (ex [(discovery-miss? ex) (try (cdr fs))]) ((car fs) source))))
+@@ -20,19 +19,11 @@
+                      discover-threshold discover-translations discover-moving-index discover-budget discover-frontier
+                      discover-branches discover-tree))]))
+ 
+-;; The new pass only sees a miss from the original portfolio.
+-(define (discover source)
+-  (guard (ex [(and (discovery-miss? ex) (pair? source) (eq? (car source) 'begin)
+-                   (list? source) (= 3 (length source)))
+-              (discover-transfer source)])
+-    (discover-before-transfer source)))
+-
+ ;; For an indexed binary function the batch entry takes a list of
+ ;; requests. Other plans preserve the original calling convention.
+ (define (plan-program p)
+   (case (vector-ref p 0)
+     [(cover) (cover-program p)]
+-    [(path-summary) (transfer-program p)]
+     [(branches) (branch-program p)]
+     [(frontier) (frontier-program p)]
+     [(membership) (membership-program p)]
+@@ -58,7 +49,6 @@
+ (define (plan-report p)
+   (case (vector-ref p 0)
+     [(cover) (cover-report p)]
+-    [(path-summary) (transfer-report p)]
+     [(branches) (branch-report p)]
+     [(frontier) (list 'first-hit (list 'accept (vector-ref p 2))
+                       (cons 'below-equal-above (vector-ref p 3)) (list 'hit (vector-ref p 5))

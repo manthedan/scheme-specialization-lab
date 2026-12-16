@@ -1,0 +1,37 @@
+;; Follow-up measurements only. No updates to the frozen rule library.
+;; Run with Chez from the repository root after the original trial.
+(load "teaching/lab.ss")
+(load "teaching/synthesis.ss")
+(load "challenges/common.ss")
+(define archive (read-one "teaching/first/test.scm"))
+(define programs (map (lambda (entry) (list-ref entry 4)) archive))
+(define (from-scratch src) (discover-with-lessons src (teach-one src)))
+(define (trial f)
+  (let ([start (current-time 'time-monotonic)])
+    (do ([i 0 (+ i 1)]) ((= i 20)) (for-each f programs))
+    (let ([d (time-difference (current-time 'time-monotonic) start)])
+      (/ (+ (* 1000 (time-second d)) (/ (time-nanosecond d) 1000000)) 20))))
+;; Equality includes the generated code. Warm the two paths once and
+;; alternate their order over 10 pairs of batches of 20 complete passes.
+(for-each (lambda (source) (assert (equal? (compile-learned source) (from-scratch source)))) programs)
+(define (median times)
+  (let ([t (list-sort < times)]) (/ (+ (list-ref t 4) (list-ref t 5)) 2)))
+(let loop ([i 0] [a '()] [b '()])
+  (if (= i 10)
+      (printf "Median host ms per 24 compiles. Library ~,3f, direct ~,3f.~%" (median a) (median b))
+      (let* ([x (trial (if (even? i) compile-learned from-scratch))]
+             [y (trial (if (even? i) from-scratch compile-learned))])
+        (loop (+ 1 i) (cons (if (even? i) x y) a) (cons (if (even? i) y x) b)))))
+
+(define src (list-ref (assq 'stock-span archive) 4))
+(define original (struct-original (struct-definitions src 1)))
+(define optimized (cadr (compile-learned src)))
+(define (compare tag xs)
+  (let ([a (challenge-work original (list xs))] [b (challenge-work optimized (list xs))])
+    (assert (equal? (car a) (car b)))
+    (printf "Stock span ~a ~a: ~d -> ~d work~%" tag (length xs) (cadr a) (cadr b))))
+(for-each (lambda (n)
+            (let ([prices (map add1 (iota n))])
+              (compare 'rising prices)
+              (compare 'flat (make-list n 7))
+              (compare 'falling (reverse prices)))) '(48 128))

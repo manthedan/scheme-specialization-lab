@@ -1,0 +1,178 @@
+--- a/Makefile
++++ b/Makefile
+@@ -9,7 +9,7 @@
+ 	@$(SCHEME) --script demo.ss
+ 	@$(SCHEME) --script replay.ss
+ 
+-test: demo worlds optimize upgrade pairs domains recursive structural collections challenges arena-test stress extra-test reflect research-test direct-test branches-test sudoku-test self-optimize runtime-test regex-test meta-test transfer-test demand-test derived-test dominance-test windows-test lifetime-test refinement-test
++test: demo worlds optimize upgrade pairs domains recursive structural collections challenges arena-test stress extra-test reflect research-test direct-test branches-test sudoku-test self-optimize runtime-test regex-test meta-test transfer-test demand-test
+ 	@$(SCHEME) --script test.ss
+ 	@$(SCHEME) --script test-worlds.ss
+ 	@$(SCHEME) --script test-optimize.ss
+@@ -247,73 +247,4 @@
+ 	@$(SCHEME) --script challenges/tiers/test.ss
+ 	@cmp challenges/tiers/baseline.scm out/tiers/results.scm
+ 	@cmp challenges/tiers/SCORES.md out/tiers/SCORES.md
+-	@cmp reports/tiers/REPORT.md out/tiers/REPORT.md
+ 	@echo "All 220 rows and the tier report reproduced."
+-
+-.PHONY: derived-test
+-derived-test:
+-	@$(SCHEME) --script test-derived.ss
+-
+-.PHONY: dominance dominance-test reports
+-dominance:
+-	@mkdir -p out/dominance
+-	@$(SCHEME) --script dominance/sources.ss
+-	@$(SCHEME) --script dominance/search.ss
+-	@$(SCHEME) --script dominance/report.ss
+-	@echo "Read out/dominance/REPORT.md and out/dominance/plans.scm"
+-
+-dominance-test: dominance
+-	@cmp reports/dominance/plans.scm out/dominance/plans.scm
+-	@cmp reports/dominance/REPORT.md out/dominance/REPORT.md
+-	@echo "Isolated plans and measurements reproduced."
+-
+-.PHONY: windows windows-test
+-windows:
+-	@mkdir -p out/windows
+-	@$(SCHEME) --script dominance/sources.ss out/windows/sources.scm
+-	@$(SCHEME) --script windows/search.ss
+-	@$(SCHEME) --script windows/report.ss
+-	@$(SCHEME) --script windows/integrated.ss
+-	@echo "Read out/windows/REPORT.md and out/windows/plans.scm"
+-
+-windows-test: windows
+-	@cmp reports/windows/plans.scm out/windows/plans.scm
+-	@cmp reports/windows/REPORT.md out/windows/REPORT.md
+-	@echo "Window plans, controls and measurements reproduced."
+-
+-.PHONY: lifetime lifetime-test
+-lifetime:
+-	@mkdir -p out/lifetime
+-	@$(SCHEME) --script dominance/sources.ss out/lifetime/sources.scm
+-	@$(SCHEME) --script lifetime/search.ss
+-	@$(SCHEME) --script lifetime/report.ss
+-	@echo "Read out/lifetime/REPORT.md, out/lifetime/plans.scm and out/lifetime/results.scm"
+-
+-lifetime-test: lifetime
+-	@cmp reports/lifetime/plans.scm out/lifetime/plans.scm
+-	@cmp reports/lifetime/results.scm out/lifetime/results.scm
+-	@cmp reports/lifetime/REPORT.md out/lifetime/REPORT.md
+-	@echo "Lifetime plans, controls and measurements reproduced."
+-
+-.PHONY: refinement refinement-test
+-refinement:
+-	@mkdir -p out/refinement
+-	@sha256sum --check --quiet refinement/frozen.sha256
+-	@$(SCHEME) --script refinement/export.ss
+-	@$(SCHEME) --script refinement/search.ss
+-	@$(SCHEME) --script refinement/report.ss
+-	@echo "Read out/refinement/REPORT.md, out/refinement/verified.scm and out/refinement/self.scm"
+-
+-refinement-test: refinement
+-	@cmp reports/refinement/verified.scm out/refinement/verified.scm
+-	@cmp reports/refinement/self.scm out/refinement/self.scm
+-	@cmp reports/refinement/REPORT.md out/refinement/REPORT.md
+-	@echo "Counterexamples, self-compiled search and all comparisons reproduced."
+-
+-reports:
+-	@$(MAKE) -s tiers TIER= COHORT= CHALLENGE=
+-	@$(MAKE) -s dominance
+-	@$(MAKE) -s windows
+-	@$(MAKE) -s lifetime
+-	@$(MAKE) -s refinement
+-	@echo "Read out/tiers/REPORT.md, out/tiers/SCORES.md, out/dominance/REPORT.md, out/windows/REPORT.md, out/lifetime/REPORT.md and out/refinement/REPORT.md"
+--- a/challenges/report.ss
++++ b/challenges/report.ss
+@@ -1,5 +1,5 @@
+ ;; The authored bounds are in COMPLEXITY.md. Join them to the benchmark
+-;; results and the matching historical portfolio. Use make tiers for current scores.
++;; results, re-run discovery and embed all code so the report works offline.
+ (load "experiments.ss")
+ (load "challenges/manifest.ss")
+ (define (split line sep)
+@@ -40,7 +40,7 @@
+          [loc (split (part (cadr s)) #\#)] [row (assq name entries)]
+          [source (list-ref row 3)] [values (list-ref row 4)]
+          [n (list-ref values 2)] [base (list-ref values 3)] [cost (list-ref values 4)]
+-         [plan (guard (ex [(discovery-miss? ex) #f]) (discover-before-derived source))]
++         [plan (guard (ex [(discovery-miss? ex) #f]) (discover source))]
+          [state (cond [(not cost) "unsupported"] [(< cost base) "win"] [else "slower"])]
+          [tag (if plan (vector-ref plan 0) 'unsupported)])
+     (unless (and (not (memq name seen)) (equal? id (cadr row)) (equal? (car loc) (caddr row))
+--- a/lisp/structural/discover.ss
++++ b/lisp/structural/discover.ss
+@@ -20,39 +20,17 @@
+                      discover-threshold discover-translations discover-moving-index discover-budget discover-frontier
+                      discover-branches discover-tree))]))
+ 
+-;; The transfer and derived passes each see only the preceding portfolio's misses.
+-(define (discover-before-derived source)
++;; The new pass only sees a miss from the original portfolio.
++(define (discover source)
+   (guard (ex [(and (discovery-miss? ex) (pair? source) (eq? (car source) 'begin)
+                    (list? source) (= 3 (length source)))
+               (discover-transfer source)])
+     (discover-before-transfer source)))
+ 
+-(load "lisp/derived/compiler.ss")
+-(load "lisp/derived/refine/compiler.ss")
+-(define (discover-before-refinement source)
+-  (guard (ex [(and (discovery-miss? ex) (recursive-source? source)) (discover-derived source)])
+-    (discover-before-derived source)))
+-
+-;; Preserve every prior base plan. When a library is installed its
+-;; existing lessons get first refusal before the new search as well.
+-(define (discover source)
+-  (guard (ex [(and (discovery-miss? ex) (recursive-source? source))
+-              (discover-refinement source)])
+-    (discover-before-refinement source)))
+-(define (checked-refinement p)
+-  (unless (and (= 4 (vector-length p))
+-               (equal? p (derive-refinement (vector-ref p 1))))
+-    (error 'plan-program "inconsistent refinement evidence"))
+-  (vector-ref p 3))
+-
+ ;; For an indexed binary function the batch entry takes a list of
+ ;; requests. Other plans preserve the original calling convention.
+ (define (plan-program p)
+   (case (vector-ref p 0)
+-    [(tree-modes grid-modes support-strip support-box checkpoints endpoints grouped-scan simulation ordered-region rolling-fold window-registers
+-      list-builder indexed-view live-rows live-intervals live-moments live-return live-difference)
+-     (derived-program p)]
+-    [(refinement) (checked-refinement p)]
+     [(cover) (cover-program p)]
+     [(path-summary) (transfer-program p)]
+     [(branches) (branch-program p)]
+@@ -79,10 +57,6 @@
+            edges))))
+ (define (plan-report p)
+   (case (vector-ref p 0)
+-    [(tree-modes grid-modes support-strip support-box checkpoints endpoints grouped-scan simulation ordered-region rolling-fold window-registers
+-      list-builder indexed-view live-rows live-intervals live-moments live-return live-difference)
+-     (list (vector-ref p 0) (vector-ref p 2))]
+-    [(refinement) (list (vector-ref p 0) (vector-ref p 2))]
+     [(cover) (cover-report p)]
+     [(path-summary) (transfer-report p)]
+     [(branches) (branch-report p)]
+--- a/teaching/compiler.ss
++++ b/teaching/compiler.ss
+@@ -20,13 +20,8 @@
+                        (attempt-rule (lambda () (list lesson (instantiate task lesson)))))
+                      library))))))
+ 
+-;; Both the interactive lab and the benchmark give existing plans and
+-;; saved lessons priority over a newly discovered cache schedule.
+-(define (select-with-lessons src library on-plan on-lesson)
+-  (cond [(attempt-rule (lambda () (discover-before-refinement src))) => on-plan]
+-        [(apply-library src library) => on-lesson]
+-        [(and (recursive-source? src)
+-              (attempt-rule (lambda () (discover-refinement src)))) => on-plan]
+-        [else #f]))
++;; Learned plans follow the same calling convention as the lab. First
++;; refusal stays with the unmodified portfolio used in the frozen 20/80 run.
+ (define (discover-with-lessons src library)
+-  (select-with-lessons src library (lambda (p) (list 'original (plan-program p))) values))
++  (let ([old (attempt-rule (lambda () (discover src)))])
++    (if old (list 'original (plan-program old)) (apply-library src library))))

@@ -75,15 +75,20 @@
         (let ([ref (guest-result (guest-call (structural-original plan) a b))])
           (check! (guest-result (guest-call (plan-program plan) a b)) ref 'bool-grid)
           (check! (native (list->vector a) (list->vector b)) ref 'native-bool-grid))) inputs)) inputs)
+;; A formerly unsupported query-dependent weight. The old scalar
+;; threshold pass must still refuse it. The new coefficient view can
+;; represent it as k times a count, including on fractional keys.
+(define weighted-request
+  '(begin (define (g xs k)
+            (if (null? xs) 0 (+ (g (cdr xs) k) (if (< (car xs) k) k 0))))
+          (define (f xs) (if (null? xs) 0 (g (cdr xs) (car xs))))))
+(check! (derive-try (lambda () (discover-before-derived weighted-request))) #f 'old-range)
+(compare weighted-request 'indexed-view samples)
 ;; Deliberately invalidate the structural assumptions in each rule.
 (for-each
   (lambda (src)
     (check! (guard (ex [(discovery-miss? ex) 'unsupported]) (discover src) 'compiled) 'unsupported src))
-  '((begin (define (g xs k) (if (null? xs) 0 (+ (g (cdr xs) k) (if (< (car xs) k) k 0))))
-           (define (f xs) (if (null? xs) 0 (g (cdr xs) (car xs)))))
-    (begin (define (g xs k) (if (null? xs) (= k 0) (or (g (cdr xs) k) (g (cdr xs) (* k (car xs))))))
-           (define (f xs) (g xs 3)))
-    (begin (define (g xs k) (if (null? xs) (= k 0) (or (g xs k) (g (cdr xs) (- k (car xs))))))
+  '((begin (define (g xs k) (if (null? xs) (= k 0) (or (g xs k) (g (cdr xs) (- k (car xs))))))
            (define (f xs) (g xs 2)))
     (define (bad xs ys) (if (null? xs) #t (if (null? ys) 0 (bad (cdr xs) (cdr ys)))))))
 ;; Test both orientations, ties, and aggregate maintenance after rotations.
@@ -144,9 +149,21 @@
            (define (run xs) (cost xs 4)))
     (begin (define (first xs) (car xs)) (define (bad xs) (first xs)))
     (define (bad xs) (if (and (pair? xs) (positive? (car xs))) (cadr xs) 0))
-    (define (bad xs) (if (or (null? xs) (= 0 (car xs))) 0 (cadr xs)))
-    (begin (define (hit xs k) (if (null? xs) #f (or (= k (car xs)) (hit (cdr xs) k))))
+    (define (bad xs) (if (or (null? xs) (= 0 (car xs))) 0 (cadr xs)))))
+
+;; Earlier suffix rules still decline. The general search must preserve
+;; short-circuiting on signed, repeated and fractional data.
+(define nonlinear-request
+  '(begin (define (g xs k) (if (null? xs) (= k 0) (or (g (cdr xs) k) (g (cdr xs) (* k (car xs))))))
+           (define (f xs) (g xs 3))))
+(check! (derive-try (lambda () (discover-before-refinement nonlinear-request))) #f 'old-nonlinear)
+(compare nonlinear-request 'refinement samples)
+
+(define nested-request
+  '(begin (define (hit xs k) (if (null? xs) #f (or (= k (car xs)) (hit (cdr xs) k))))
            (define (look xs k)
              (if (null? xs) #f (or (hit (cdr xs) k) (look (cdr xs) (+ k 1)))))
-           (define (run xs) (if (null? xs) #f (or (look (cdr xs) (car xs)) (run (cdr xs))))))))
+           (define (run xs) (if (null? xs) #f (or (look (cdr xs) (car xs)) (run (cdr xs)))))))
+(check! (derive-try (lambda () (discover-before-refinement nested-request))) #f 'old-nested)
+(compare nested-request 'refinement samples)
 (printf "~a total suffix optimization checks passed.~%" tests)

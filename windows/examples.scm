@@ -1,0 +1,33 @@
+;; Only Scheme terms cross the discovery boundary. The first two vary
+;; width with input size. The last takes the width as a second argument.
+((begin
+   (define (half xs)
+     (if (or (null? xs) (null? (cdr xs))) 0 (+ 1 (half (cddr xs)))))
+   (define (end xs) (if (null? xs) xs (end (cdr xs))))
+   (define (peak xs n)
+     (if (= n 1) (car xs) (max (car xs) (peak (cdr xs) (- n 1)))))
+   (define (scan xs k)
+     (if (< (length xs) k) (end xs)
+         (cons (peak xs k) (scan (cdr xs) k))))
+   (define (windows xs) (scan xs (+ 1 (half xs)))))
+ (begin
+   (define (pairs xs)
+     (if (or (null? xs) (null? (cdr xs))) 0 (+ 1 (pairs (cddr xs)))))
+   (define (empty ys) (if (null? ys) ys (empty (cdr ys))))
+   (define (low vs count)
+     (if (= count 1) (car vs)
+         (let ((y (low (cdr vs) (- count 1)))) (if (< y (car vs)) y (car vs)))))
+   (define (collect vs width)
+     (if (< (length vs) width) (empty vs)
+         (cons (low vs width) (collect (cdr vs) width))))
+   (define (answers values) (collect values (+ 1 (pairs values)))))
+ (begin
+   (define (empty xs) (if (null? xs) xs (empty (cdr xs))))
+   (define (fold-window xs w)
+     (if (= w 1) (car xs) (max (car xs) (fold-window (cdr xs) (- w 1)))))
+   (define (each xs width left)
+     (if (= left 0) (empty xs)
+         (cons (fold-window xs width) (each (cdr xs) width (- left 1)))))
+   (define (windows xs k)
+     (if (or (< k 1) (< (length xs) k)) (empty xs)
+         (each xs k (+ 1 (- (length xs) k)))))))

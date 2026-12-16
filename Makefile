@@ -9,7 +9,7 @@ demo:
 	@$(SCHEME) --script demo.ss
 	@$(SCHEME) --script replay.ss
 
-test: demo worlds optimize upgrade pairs domains recursive structural collections challenges arena-test stress extra-test reflect research-test direct-test branches-test sudoku-test self-optimize runtime-test
+test: demo worlds optimize upgrade pairs domains recursive structural collections challenges arena-test stress extra-test reflect research-test direct-test branches-test sudoku-test self-optimize runtime-test regex-test meta-test transfer-test demand-test derived-test dominance-test windows-test lifetime-test refinement-test
 	@$(SCHEME) --script test.ss
 	@$(SCHEME) --script test-worlds.ss
 	@$(SCHEME) --script test-optimize.ss
@@ -94,7 +94,7 @@ arena-test: arena
 
 .PHONY: arena-first
 arena-first:
-	@sh challenges/history/replay.sh
+	@sh challenges/history/pinned.sh arena-first
 
 .PHONY: stress
 stress:
@@ -186,7 +186,134 @@ runtime-test:
 runtime-repl:
 	@$(SCHEME) -q runtime-lab.ss
 
+.PHONY: regex regex-test regex-repl
+regex:
+	@mkdir -p out
+	@$(SCHEME) --script regex.ss
+	@$(SCHEME) --script replay-regex.ss
+
+regex-test: regex
+	@$(SCHEME) --script test-regex.ss
+
+regex-repl:
+	@$(SCHEME) -q regex-lab.ss
+
 .PHONY: paper-check
 paper-check: test report arena-first direct-compare
 	@cmp paper/self-optimize.txt out/self-optimize.txt
 	@echo "The self-application experiment matches the paper transcript."
+
+.PHONY: meta meta-repl meta-test
+meta:
+	@mkdir -p out
+	@$(SCHEME) --script meta.ss
+	@$(SCHEME) --script replay-meta.ss
+
+meta-repl:
+	@$(SCHEME) -q meta-lab.ss
+
+meta-test: meta
+	@$(SCHEME) --script test-meta.ss
+
+.PHONY: transfer transfer-train transfer-test transfer-fresh
+transfer:
+	@sh challenges/history/pinned.sh transfer
+
+transfer-fresh:
+	@python3 challenges/transfer/experiment.py fresh '$(SCHEME)'
+
+transfer-train:
+	@python3 challenges/transfer/generate.py out/transfer
+	@$(SCHEME) --script challenges/transfer/score.ss train out/transfer
+
+transfer-test:
+	@python3 challenges/transfer/generate.py out/transfer
+	@$(SCHEME) --script test-transfer.ss
+
+.PHONY: demand-test
+demand-test:
+	@$(SCHEME) --script test-demand.ss
+
+.PHONY: tiers tiers-test
+tiers: export TIER := $(TIER)
+tiers: export COHORT := $(COHORT)
+tiers: export CHALLENGE := $(CHALLENGE)
+tiers:
+	@mkdir -p out/tiers
+	@$(SCHEME) --script challenges/tiers/run.ss
+
+tiers-test:
+	@$(MAKE) -s -f challenges/tiers/Makefile tiers TIER= COHORT= CHALLENGE=
+	@$(SCHEME) --script challenges/tiers/test.ss
+	@cmp challenges/tiers/baseline.scm out/tiers/results.scm
+	@cmp challenges/tiers/SCORES.md out/tiers/SCORES.md
+	@cmp reports/tiers/REPORT.md out/tiers/REPORT.md
+	@echo "All 220 rows and the tier report reproduced."
+
+.PHONY: derived-test
+derived-test:
+	@$(SCHEME) --script test-derived.ss
+
+.PHONY: dominance dominance-test reports
+dominance:
+	@mkdir -p out/dominance
+	@$(SCHEME) --script dominance/sources.ss
+	@$(SCHEME) --script dominance/search.ss
+	@$(SCHEME) --script dominance/report.ss
+	@echo "Read out/dominance/REPORT.md and out/dominance/plans.scm"
+
+dominance-test: dominance
+	@cmp reports/dominance/plans.scm out/dominance/plans.scm
+	@cmp reports/dominance/REPORT.md out/dominance/REPORT.md
+	@echo "Isolated plans and measurements reproduced."
+
+.PHONY: windows windows-test
+windows:
+	@mkdir -p out/windows
+	@$(SCHEME) --script dominance/sources.ss out/windows/sources.scm
+	@$(SCHEME) --script windows/search.ss
+	@$(SCHEME) --script windows/report.ss
+	@$(SCHEME) --script windows/integrated.ss
+	@echo "Read out/windows/REPORT.md and out/windows/plans.scm"
+
+windows-test: windows
+	@cmp reports/windows/plans.scm out/windows/plans.scm
+	@cmp reports/windows/REPORT.md out/windows/REPORT.md
+	@echo "Window plans, controls and measurements reproduced."
+
+.PHONY: lifetime lifetime-test
+lifetime:
+	@mkdir -p out/lifetime
+	@$(SCHEME) --script dominance/sources.ss out/lifetime/sources.scm
+	@$(SCHEME) --script lifetime/search.ss
+	@$(SCHEME) --script lifetime/report.ss
+	@echo "Read out/lifetime/REPORT.md, out/lifetime/plans.scm and out/lifetime/results.scm"
+
+lifetime-test: lifetime
+	@cmp reports/lifetime/plans.scm out/lifetime/plans.scm
+	@cmp reports/lifetime/results.scm out/lifetime/results.scm
+	@cmp reports/lifetime/REPORT.md out/lifetime/REPORT.md
+	@echo "Lifetime plans, controls and measurements reproduced."
+
+.PHONY: refinement refinement-test
+refinement:
+	@mkdir -p out/refinement
+	@sha256sum --check --quiet refinement/frozen.sha256
+	@$(SCHEME) --script refinement/export.ss
+	@$(SCHEME) --script refinement/search.ss
+	@$(SCHEME) --script refinement/report.ss
+	@echo "Read out/refinement/REPORT.md, out/refinement/verified.scm and out/refinement/self.scm"
+
+refinement-test: refinement
+	@cmp reports/refinement/verified.scm out/refinement/verified.scm
+	@cmp reports/refinement/self.scm out/refinement/self.scm
+	@cmp reports/refinement/REPORT.md out/refinement/REPORT.md
+	@echo "Counterexamples, self-compiled search and all comparisons reproduced."
+
+reports:
+	@$(MAKE) -s tiers TIER= COHORT= CHALLENGE=
+	@$(MAKE) -s dominance
+	@$(MAKE) -s windows
+	@$(MAKE) -s lifetime
+	@$(MAKE) -s refinement
+	@echo "Read out/tiers/REPORT.md, out/tiers/SCORES.md, out/dominance/REPORT.md, out/windows/REPORT.md, out/lifetime/REPORT.md and out/refinement/REPORT.md"

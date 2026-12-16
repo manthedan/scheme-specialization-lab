@@ -1,0 +1,31 @@
+;; Fresh Chez process. Only the guest, scalar and list front ends,
+;; equation extraction, and the new solver are present at discovery.
+(import (chezscheme))
+(define (read-one path) (call-with-input-file path read))
+(load "lisp/core.ss")
+(load "lisp/types.ss")
+(load "lisp/machine.ss")
+(load "lisp/bootstrap.ss")
+(load "lisp/profile.ss")
+(load "lisp/intervals.ss")
+(load "lisp/domains/engine.ss")
+(load "lisp/domains/numeric.ss")
+(load "lisp/domains/discovery.ss")
+(load "lisp/domains/recursive-source.ss")
+(load "lisp/structural/source.ss")
+(define (discovery-miss? e)
+  (and (who-condition? e) (eq? (condition-who e) 'incrementalize)))
+(load "lisp/derived/common.ss")
+(load "lisp/derived/lists.ss")
+(load "lisp/derived/relations.ss")
+(load "lisp/derived/scans.ss")
+(load "lisp/derived/range-equations.ss")
+(load "lisp/derived/lifetime/compiler.ss")
+(define (assert-isolated)
+  (for-each (lambda (name)
+              (when (top-level-bound? name) (error 'isolation "unexpected optimizer or test" name)))
+    '(discover discover-grid grid-program grid-row-source grid-demand discover-frontier
+      derive-groups group-program derive-simulation layout-search win-analysis addr-solve
+      window-memory-code win-rolling derive-windows derive-from-defs derive-segments
+      apply-library teach-one all-tasks challenge-work reference-eval)))
+(assert-isolated)

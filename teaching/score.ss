@@ -1,0 +1,71 @@
+;; Runs in a fresh process for each experimental arm. Only 'direct'
+;; loads the search procedure. The score for 'library' never invokes it.
+(load "experiments.ss")
+(load "teaching/compiler.ss")
+(load "challenges/manifest.ss")
+(load "challenges/common.ss")
+(load "challenges/inputs.ss")
+(load "challenges/oracle.ss")
+(define phase (cadr (command-line)))
+(define arm (caddr (command-line)))
+(define scratch? (string=? arm "direct"))
+(define prefix (string-append "out/teaching/" phase "-" arm))
+(define (inputs file) (read-one (string-append "out/teaching/" file ".scm")))
+(define entries (inputs phase))
+(define library (if (or scratch? (string=? arm "empty")) '() (inputs arm)))
+(define proposals 0)
+(define tries 0)
+(on-library-check (lambda (_) (set! tries (+ 1 tries))))
+(define (bump . _) (set! proposals (+ proposals 1)))
+(when scratch? (load "teaching/synthesis.ss") (on-proposal bump))
+(unless scratch? (assert (not (top-level-bound? 'teach-one))))
+(define (compile-one source)
+  (if scratch? (discover-with-lessons source (teach-one source))
+      (discover-with-lessons source library)))
+(define (row entry)
+  (let* ([name (car entry)] [profile (cadr entry)] [growth (caddr entry)] [n (cadddr entry)]
+         [src (list-ref entry 4)] [batch? (query-batch? profile)]
+         [defs (struct-definitions src (if (or (memq profile '(grid wild)) batch?) 2 1))]
+         [original (original-challenge src (if (eq? profile 'wild) 'grid profile))]
+         [shared (arena-args profile n 0)]
+         [old (challenge-work original shared)]
+         [plan (compile-one src)])
+    (define (compare result args)
+      (unless (equal? result (reference-eval defs batch? args)) (error 'answer "mismatch" name args)))
+    (compare (car old) shared)
+    (when (and plan (eq? (car plan) 'original)) (error 'baseline "prior miss now compiles" name))
+    (if (not plan)
+        (list name 'declined growth n (cadr old))
+        (let ([code (cadr plan)])
+          (define (cost args)
+            (let ([r (challenge-work code args)]) (compare (car r) args) (cadr r)))
+          (define (sweep seed)
+            (map (lambda (i) (cost (arena-args profile i seed))) '(32 64 128)))
+          (for-each
+            (lambda (args)
+              (compare (guest-result (apply guest-call original args)) args)
+              (compare (guest-result (apply guest-call code args)) args))
+            (arena-samples profile))
+          (let* ([after (cost shared)] [a (sweep 0)] [b (sweep 1)]
+                 [ok (and (within-target? growth a) (within-target? growth b))]
+                 [status (cond [(not ok) 'growth-miss] [(< after (cadr old)) 'win] [else 'slower])])
+            (list name status growth n (cadr old) after a b (car plan) code))))))
+(define (score entry)
+  (guard (ex [else
+              (printf "Failed to score ~a: ~a~%" (car entry) ex)
+              (list (car entry) (if (and (who-condition? ex) (eq? (condition-who ex) 'answer))
+                                     'incorrect 'error) (caddr entry) (cadddr entry) #f)])
+    (row entry)))
+(define results (map score entries))
+(define (save suffix data)
+  (call-with-output-file (string-append prefix suffix)
+    (lambda (p) (for-each (lambda (r) (write r p) (newline p)) data)) 'replace))
+(save ".scm" (map (lambda (r) (if (= (length r) 10) (list-head r 9) r)) results))
+(save "-code.scm" (map (lambda (r) (list (car r) (list-ref r 9)))
+                        (filter (lambda (r) (= 10 (length r))) results)))
+(define (count-status options) (length (filter (lambda (r) (memq (cadr r) options)) results)))
+(save "-counts.scm" (list (list proposals tries)))
+(printf "~a ~a: ~a programs, ~a search proposals, ~a instantiation attempts, ~a plans, ~a growth passes, ~a wins, ~a errors.~%"
+        phase arm (length results) proposals tries (count-status '(win growth-miss slower))
+        (count-status '(win slower)) (count-status '(win)) (count-status '(incorrect error)))
+(when (> (count-status '(incorrect error)) 0) (exit 1))

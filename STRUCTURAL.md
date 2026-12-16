@@ -78,6 +78,51 @@ diagonal. The [mismatch counter](challenges/mismatches.scm) benefits from
 this rule. See the [challenge results](CHALLENGES.md) for the work saved
 and for a separate transformation that turns nested searches into sets.
 
+### When one path is enough
+
+Two programs can have **exactly the same recursive offsets** and need
+different schedules. The [merge example](test-demand.ss) can take a
+step right, down or diagonally. It chooses one with nested conditionals.
+Edit distance can take the same three steps, but its `min` needs the
+answers to all three on a mismatch.
+
+The [demand analysis](lisp/structural/demand.ss) computes an upper bound
+on the number of recursive reads forced by one evaluation of a symbolic
+cell. It runs after the constructor analysis, on normalized equations.
+It has no access to the task name, difficulty, input values or scores.
+
+| Expression | Upper bound D |
+| --- | --- |
+| Scalar or local observation | 0 |
+| `(read dx dy)` | 1 |
+| Strict operator | Sum of the bounds on its arguments |
+| `(if test yes no)` | D(test) + max(D(yes), D(no)) |
+
+Counting the test catches short-circuit search. For example,
+`(or (f …) (f …))` can demand both answers when the first is false.
+We also count repeated reads of the same offset separately. Naively
+emitting two copies of a recursive call could double the work at every
+step. The existing diagonal loop already shares such reads.
+
+The plan report gives bounds for empty/empty, empty/pair, pair/empty
+and pair/pair, in order. Whenever all four are at most one, each
+evaluation can create at most one child. The existing decrease check
+requires every child to shorten the combined remaining length by at
+least one. Together those facts bound a run by **m + n + 1 cells**.
+For the merge example the bounds are `(0 1 1 1)`. For edit distance
+they are `(0 0 0 3)`, so the rolling row stays.
+
+The guest loop holds one suffix fixed while advancing the other, so
+it can reuse the fixed list's emptiness test. When equations observe a
+length it counts that list once and maintains a counter. The native
+loop walks two vector indices. Neither allocates a table. Non-tail calls
+can still use linear continuation space. The bound is conservative and
+can overestimate demand when several tests are correlated.
+
+Run `make demand-test` for the guest and native checks, or
+`make tiers CHALLENGE=is-subsequence` to see the equations and code
+behind the [measured regression and fix](TIERS.md#when-the-table-hurts).
+
 ### What was built into the compiler?
 
 The compiler knows suffixes, a well-founded order, scalar operations

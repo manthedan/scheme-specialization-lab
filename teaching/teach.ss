@@ -1,0 +1,18 @@
+(load "experiments.ss")
+(load "teaching/compiler.ss")
+(load "teaching/synthesis.ss")
+(define (save name v)
+  (call-with-output-file (string-append "out/teaching/" name ".scm")
+    (lambda (o) (pretty-print v o)) 'replace))
+(define programs (map (lambda (e) (list-ref e 4)) (read-one "out/teaching/train.scm")))
+(define log-entries '())
+(define rules
+  (parameterize ([on-proposal (lambda r (set! log-entries (cons r log-entries)))])
+    (teach programs)))
+(save "proposals" (reverse log-entries))
+(save "library" rules)
+(do ([i 0 (+ 1 i)]) ((= i (length programs)))
+  (save (format "without-~a" (+ 1 i)) (teach (remq (list-ref programs i) programs))))
+(printf "Teacher: ~d proposals. Exported ~d reusable programs including closed projections.~%"
+        (length log-entries) (length rules))
+(pretty-print rules)

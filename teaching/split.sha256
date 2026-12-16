@@ -1,0 +1,4 @@
+0802d5f52e1726606698b22d61d148ff85d2277ddcc9dd181134eba44f9edb4c  teaching/split.scm
+c84c6f20da58231c490305b2e2f5f20e426c1403ed640e42bf40434949553d4f  teaching/split.ss
+e0aa31978c49accb110aff896de56fdec9e5b772facf057d725fdeea88f972bb  out/teaching/train.scm
+864e683481e47e345d228ae2c854b64ccbb48d26038c85b4a81a7010ea3e92c8  out/teaching/test.scm

@@ -1,0 +1,128 @@
+(load "windows/check.ss")
+(define baseline (rows-in "challenges/tiers/before-windows.scm"))
+
+;; Observe completed CEK primitives without changing guest operations
+;; or charging instrumentation. Cross-check the standard work meter.
+(define (window-work program args expected . trace)
+  (let ([extra 0] [reads 0] [writes 0] [capacity #f])
+    (parameterize ([on-collection-work (lambda (n) (set! extra (+ extra n)))])
+      (let loop ([s (apply guest-call program args)] [steps 0])
+        (cond [(eq? (car s) 'done)
+               (assert (equal? (cadr s) expected))
+               (list (+ steps extra) reads writes capacity)]
+              [else
+               (when (and (eq? (car s) 'return) (pair? (caddr s)) (eq? (car (caaddr s)) 'argument))
+                 (let ([f (cadr (caaddr s))])
+                   (when (and (vector? f) (eq? (vector-ref f 0) 'builtin)
+                              (= (arity (vector-ref f 1)) (add1 (length (vector-ref f 2)))))
+                     (case (vector-ref f 1)
+                       [(array-ref)
+                        (set! reads (add1 reads))
+                        (unless (null? trace) ((car trace) 'R (cadr s)))]
+                       [(array-set)
+                        (set! writes (add1 writes))
+                        (unless (null? trace) ((car trace) 'W (cadr (vector-ref f 2))))]
+                       [(make-array) (assert (not capacity)) (set! capacity (car (vector-ref f 2)))]))))
+               (loop (step s) (add1 steps))])))))
+(define (plain-work program args expected)
+  (let ([r (challenge-work program args)]) (assert (equal? (car r) expected)) (cadr r)))
+(define (window-report out)
+  (define (say fmt . args) (apply fprintf out fmt args))
+  (define (ratio a b) (format "~,2f×" (inexact (/ a b))))
+  (define (show a) (if a (format "~:d" a) "—"))
+  (define (trace-layouts)
+    (let* ([p (entry 2)] [args '((9 7 2 5 4) 3)]
+           [expected (guest-result (apply guest-call (original p) args))])
+      (define (trace program)
+        (let ([events '()])
+          (window-work program args expected
+            (lambda (op index) (set! events (cons (cons op index) events))))
+          (reverse events)))
+      (let ([paths (map trace (alternatives p))])
+        (assert (equal? expected '(9 7 5)))
+        (assert (equal? (cadr paths) (map (lambda (e) (cons (car e) (- 2 (cdr e)))) (car paths))))
+        (say "## Watch both ends change on one input~%~%")
+        (say "At width three, `(9 7 2 5 4)` gives `~s`. When 5 arrives, 9 expires and 2 can never win again. The remaining 7 beats 5. When 4 arrives, the array reuses the slot that held 9.~%~%" expected)
+        (say "The guest machine recorded these physical reads (R) and writes (W). The two generated programs make mirror-image accesses.~%~%")
+        (say "| Layout | Accesses in execution order |~%| --- | --- |~%")
+        (for-each
+          (lambda (name events)
+            (say "| ~a |" name)
+            (for-each (lambda (e) (say " `~a~d`" (car e) (cdr e))) events)
+            (say " |~%"))
+          '(First Mirror) paths)
+        (say "~%"))))
+  (define (benchmark e)
+    (let* ([task (task e)] [p (cadr e)] [size (task-n task)]
+           [args (tier-args task size 0)] [row (assq (task-name task) baseline)]
+           [want (reference-eval (vector-ref p 1) #f args)]
+           [before (plain-work (original p) args want)]
+           [after (plain-work (code p) args want)]
+           [forced (and (pair? (layouts p)) (plain-work (car (alternatives p)) args want))])
+      (assert (eq? 'declined (list-ref row 11)))
+      (assert (= before (list-ref row 7)))
+      (assert (= after (car (window-work (code p) args want))))
+      (say "| ~a | ~d | ~a | ~a | ~a | ~a | ~a |~%"
+           (source-link row) size (show before) (show forced) (vector-ref p 0)
+           (show after) (ratio before after))))
+  (define (sweep)
+    (let* ([p (entry 2)] [slow (original p)] [fast (code p)])
+      (let loop ([sizes '(16 32 64 128 256 512 1024)] [old #f] [new #f])
+        (unless (null? sizes)
+          (let* ([n (car sizes)] [k (add1 (quotient n 2))] [xs (iota n)]
+                 [args (list xs k)] [want (list-tail xs (sub1 k))]
+                 [a (plain-work slow args want)] [b (plain-work fast args want)])
+            (assert (= b (car (window-work fast args want))))
+            (say "| ~:d | ~d | ~:d | ~a | ~:d | ~a | **~a** |~%" n k a
+                 (if old (ratio a old) "—") b (if new (ratio b new) "—") (ratio a b))
+            (when (>= n 256) (assert (> a (* 3 old))) (assert (< b (* 23/10 new))))
+            (loop (cdr sizes) a b))))))
+  (define (stress shape)
+    (let* ([p (entry 2)] [n 4096] [w 2049] [start (iota n)]
+           [xs (case shape [(ascending) start] [(descending) (reverse start)]
+                       [(ties) (make-list n -7)]
+                       [(mixed) (map (lambda (x) (- (modulo (* x 271) 4093) 1400)) start)])]
+           [want (direct xs w max)] [result (window-work (code p) (list xs w) want)])
+      (assert (and (= (cadddr result) w) (<= (cadr result) (* 4 n)) (= (caddr result) n)))
+      (apply say "| ~a | ~:d | ~:d | ~:d | ~:d |~%" shape result)))
+  (define (describe name p)
+    (let* ([plan (car (layouts p))] [action (lambda (k) (win-field plan k))]
+           [access (lambda (k)
+                     (let* ([a (action k)] [i (caddr a)])
+                       (format "`~a~a`" (cadr a) (if (zero? i) "" (number->string i)))))])
+      (say "| ~a | `~s` | `~s` | ~a | ~a | ~a | ~a |~%" name (action 'time) (action 'score)
+           (access 'retire) (access 'reduce) (access 'store) (access 'read))))
+  (say "# Can a compiler derive a monotone deque?~%~%")
+  (say "[Method and limits](../../WINDOWS.md) · [Naive Scheme](../../windows/examples.scm) · [Plans and emitted code](plans.scm) · [All 220 scores](../../challenges/tiers/SCORES.md)~%~%")
+  (say "The search recovered a monotone deque for a moving maximum and a moving minimum. It found two mirror layouts for each. The compiler had order comparisons, dense array storage and a finite grammar for address arithmetic. No deque operations or existing stack optimizer were loaded.~%~%")
+  (say "## A window that grows with the input~%~%")
+  (say "The [third source](../../windows/examples.scm) takes a list and a runtime width. It counts complete windows at entry and folds each from scratch. Here the list is increasing and the width is half its length plus one. The same compiled code runs at every size. Ratios compare guest work, including persistent array charges. Compilation, wall time and integer bit costs are excluded.~%~%")
+  (say "| Items | Width | Original | Doubling | Generated | Doubling | Original / generated |~%| ---: | ---: | ---: | ---: | ---: | ---: | ---: |~%")
+  (sweep)
+  (say "~%The smallest input loses to setup cost. Each item causes one write and at most a constant number of probes on average. The guest uses persistent radix arrays, so a probe or write can cost more as width increases.~%~%")
+  (say "## What the search produced~%~%")
+  (say "The live interval is `[l,u)`. Removing a record contracts the occupied interval by one cell. Writing a record extends it by one. Addresses in the table refer to the bounds at the time of each operation. Time and score describe earlier versus later addresses.~%~%")
+  (say "| Observation | Time | Score | Expire | Discard dominated | Write | Read best |~%| --- | --- | --- | --- | --- | --- | --- |~%")
+  (describe "Maximum" (entry 0)) (describe "Minimum" (entry 1))
+  (say "~%Each access starts with ~d candidate tuples. This table counts certified combinations of order invariants and addresses. Zero means this search could not certify an implementation under the restriction.~%~%" (length addr-candidates))
+  (say "| Observation | Full search | Single probe direction | No time order | No score order |~%| --- | ---: | ---: | ---: | ---: |~%")
+  (for-each (lambda (name p)
+              (apply say "| ~a | ~d | ~d | ~d | ~d |~%" name (length (layouts p))
+                     (map (lambda (mode) (ablate p mode)) '(single-probe forget-time forget-score))))
+            '("Maximum" "Minimum" "Shortest signed slice")
+            (list (entry 0) (entry 1) (cadar active)))
+  (say "~%The shortest-slice search still succeeds without proving time order. Both filters compare prefix sums. Its four certificates describe two physical layouts, each with and without a time invariant.~%~%")
+  (trace-layouts)
+  (say "## What changed in the 220~%~%")
+  (say "The four accepted sources had no plan in the [184-win run](../../challenges/tiers/before-windows.scm). The three extra window programs stay outside the score. The indexed column forces the synthesized layout when applicable. The selected column uses the integrated compiler's schedule.~%~%")
+  (say "| Program | n | Original | Indexed | Schedule | Selected | Ratio |~%| --- | ---: | ---: | ---: | --- | ---: | ---: |~%")
+  (for-each benchmark active)
+  (say "~%The benchmark maximum has fixed width three. Its register version reuses two scalar values. The moving sum adds and subtracts endpoint values. Both shortest-slice programs use the two-ended layout on prefix sums. The signed version must handle negative increments.~%~%")
+  (say "## Array traffic at 4,096 items and width 2,049~%~%")
+  (say "These are completed primitive calls in the guest machine. We checked each result against a separate maximum over every complete slice. All four inputs use the same generated program.~%~%")
+  (say "| Input | Guest work | Reads | Writes | Array slots |~%| --- | ---: | ---: | ---: | ---: |~%")
+  (for-each stress '(ascending descending ties mixed))
+  (say "~%## Verification~%~%")
+  (say "Across the four benchmark sources, three additional programs and four threshold variants, **~:d** source/input checks gave **~:d** executions of generated code including mirror layouts. The guest source and a separate evaluator agreed. Tests cover ties, signed and fractional values, repeated address reuse, empty inputs, every width from −1 through length + 1 on the runtime-width sample lists, and ~d rejected near misses.~%~%" comparisons runs (length bad))
+  (say "Run `make windows-test` to reproduce this report and the saved code. Run `make tiers-test` to check all 220 measurements against the [benchmark history](../../reports/tiers/REPORT.md).~%"))
+(call-with-output-file "out/windows/REPORT.md" window-report 'replace)

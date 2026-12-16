@@ -1,0 +1,17 @@
+(load "regex-lab.ss")
+(load "lisp/meta/solver.ss")
+(load "lisp/meta/proof.ss")
+
+;; The very same analyzer and instruction interpreter used by make research.
+(define plain-transfer (unstage ai-language))
+(define auto-transfer (infer-staging plain-transfer))
+(define (residual-analysis analyzer machine block)
+  (let ([stepper (list (binary-program plain-transfer) (list 'quote (cons 'dispatch (cdr machine))))])
+    (collapse (core (list (list analyzer stepper) (list 'quote (check-block machine block)) 'x)))))
+(load "lisp/meta/fixtures.ss")
+(define auto-compile-transfer (run (generate auto-transfer)))
+(load "lisp/meta/domain.ss")
+(load "lisp/meta/live.ss")
+(load "lisp/meta/analysis.ss")
+(load "lisp/meta/languages.ss")
+(load "lisp/meta/sync.ss")

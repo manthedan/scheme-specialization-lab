@@ -163,17 +163,24 @@
                     (let ((prev (walk ,(args '(cdr xs) '(cdr ys) '(- i 1) '(- j 1)))))
                       ,(cell #t #t))))))
         ,(args 'a 'b '(size a) '(size b)))))))
+(load "lisp/structural/demand.ss")
 (define (grid-program p)
-  (if (grid-diagonal? p) (grid-diagonal-program p) (grid-rectangular-program p)))
+  (case (grid-schedule p)
+    [(diagonal) (grid-diagonal-program p)]
+    [(single-path) (grid-path-program p)]
+    [else (grid-rectangular-program p)]))
 (define (grid-scheme p)
   (define (cell a b)
     (grid-render p #f a b '((vector-ref a k) (vector-ref b k) (- m k) (- n k))
                  (lambda (dx dy) 'prev)))
-  (if (not (grid-diagonal? p)) (grid-rectangular-scheme p)
-      `(lambda (a b)
-         (let* ((m (vector-length a)) (n (vector-length b)) (k (min m n))
-                (seed (if (= m k)
-                          (if (= n k) ,(cell #f #f) ,(cell #f #t))
-                          ,(cell #t #f))))
-           (let loop ((k (- k 1)) (prev seed))
-             (if (< k 0) prev (loop (- k 1) ,(cell #t #t))))))))
+  (case (grid-schedule p)
+    [(rectangle) (grid-rectangular-scheme p)]
+    [(single-path) (grid-path-scheme p)]
+    [else
+     `(lambda (a b)
+        (let* ((m (vector-length a)) (n (vector-length b)) (k (min m n))
+               (seed (if (= m k)
+                         (if (= n k) ,(cell #f #f) ,(cell #f #t))
+                         ,(cell #t #f))))
+          (let loop ((k (- k 1)) (prev seed))
+            (if (< k 0) prev (loop (- k 1) ,(cell #t #t))))))]))

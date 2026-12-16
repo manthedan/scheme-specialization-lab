@@ -1,0 +1,125 @@
+--- a/Makefile
++++ b/Makefile
+@@ -9,7 +9,7 @@
+ 	@$(SCHEME) --script demo.ss
+ 	@$(SCHEME) --script replay.ss
+ 
+-test: demo worlds optimize upgrade pairs domains recursive structural collections challenges arena-test stress extra-test reflect research-test direct-test branches-test sudoku-test self-optimize runtime-test regex-test meta-test transfer-test demand-test
++test: demo worlds optimize upgrade pairs domains recursive structural collections challenges arena-test stress extra-test reflect research-test direct-test branches-test sudoku-test self-optimize runtime-test regex-test meta-test transfer-test
+ 	@$(SCHEME) --script test.ss
+ 	@$(SCHEME) --script test-worlds.ss
+ 	@$(SCHEME) --script test-optimize.ss
+@@ -94,7 +94,7 @@
+ 
+ .PHONY: arena-first
+ arena-first:
+-	@sh challenges/history/pinned.sh arena-first
++	@sh challenges/history/replay.sh
+ 
+ .PHONY: stress
+ stress:
+@@ -217,7 +217,7 @@
+ 
+ .PHONY: transfer transfer-train transfer-test transfer-fresh
+ transfer:
+-	@sh challenges/history/pinned.sh transfer
++	@python3 challenges/transfer/experiment.py replay '$(SCHEME)'
+ 
+ transfer-fresh:
+ 	@python3 challenges/transfer/experiment.py fresh '$(SCHEME)'
+@@ -229,22 +229,3 @@
+ transfer-test:
+ 	@python3 challenges/transfer/generate.py out/transfer
+ 	@$(SCHEME) --script test-transfer.ss
+-
+-.PHONY: demand-test
+-demand-test:
+-	@$(SCHEME) --script test-demand.ss
+-
+-.PHONY: tiers tiers-test
+-tiers: export TIER := $(TIER)
+-tiers: export COHORT := $(COHORT)
+-tiers: export CHALLENGE := $(CHALLENGE)
+-tiers:
+-	@mkdir -p out/tiers
+-	@$(SCHEME) --script challenges/tiers/run.ss
+-
+-tiers-test:
+-	@$(MAKE) -s -f challenges/tiers/Makefile tiers TIER= COHORT= CHALLENGE=
+-	@$(SCHEME) --script challenges/tiers/test.ss
+-	@cmp challenges/tiers/baseline.scm out/tiers/results.scm
+-	@cmp challenges/tiers/SCORES.md out/tiers/SCORES.md
+-	@echo "All 220 rows and the tier report reproduced."
+--- a/teaching/Makefile
++++ b/teaching/Makefile
+@@ -1,13 +1,13 @@
+-# Use the archived compiler for runs governed by the original manifest.
++# Reuse the pinned lab's Scheme selection without changing its manifest.
+ include Makefile
+ .PHONY: teach check-teacher record-teaching lessons
+ T := out/teaching
+ teach:
+-	@sh challenges/history/pinned.sh -f teaching/Makefile teach
++	@python3 teaching/run.py replay
+ record-teaching:
+ 	@python3 teaching/run.py record
+ check-teacher:
+-	@sh challenges/history/pinned.sh -f teaching/Makefile check-teacher
++	@python3 teaching/run.py train
+ lessons:
+ 	@$(SCHEME) -q teaching/lab.ss
+ .PHONY: invoke-teaching
+--- a/lisp/structural/grid.ss
++++ b/lisp/structural/grid.ss
+@@ -163,24 +163,17 @@
+                     (let ((prev (walk ,(args '(cdr xs) '(cdr ys) '(- i 1) '(- j 1)))))
+                       ,(cell #t #t))))))
+         ,(args 'a 'b '(size a) '(size b)))))))
+-(load "lisp/structural/demand.ss")
+ (define (grid-program p)
+-  (case (grid-schedule p)
+-    [(diagonal) (grid-diagonal-program p)]
+-    [(single-path) (grid-path-program p)]
+-    [else (grid-rectangular-program p)]))
++  (if (grid-diagonal? p) (grid-diagonal-program p) (grid-rectangular-program p)))
+ (define (grid-scheme p)
+   (define (cell a b)
+     (grid-render p #f a b '((vector-ref a k) (vector-ref b k) (- m k) (- n k))
+                  (lambda (dx dy) 'prev)))
+-  (case (grid-schedule p)
+-    [(rectangle) (grid-rectangular-scheme p)]
+-    [(single-path) (grid-path-scheme p)]
+-    [else
+-     `(lambda (a b)
+-        (let* ((m (vector-length a)) (n (vector-length b)) (k (min m n))
+-               (seed (if (= m k)
+-                         (if (= n k) ,(cell #f #f) ,(cell #f #t))
+-                         ,(cell #t #f))))
+-          (let loop ((k (- k 1)) (prev seed))
+-            (if (< k 0) prev (loop (- k 1) ,(cell #t #t))))))]))
++  (if (not (grid-diagonal? p)) (grid-rectangular-scheme p)
++      `(lambda (a b)
++         (let* ((m (vector-length a)) (n (vector-length b)) (k (min m n))
++                (seed (if (= m k)
++                          (if (= n k) ,(cell #f #f) ,(cell #f #t))
++                          ,(cell #t #f))))
++           (let loop ((k (- k 1)) (prev seed))
++             (if (< k 0) prev (loop (- k 1) ,(cell #t #t))))))))
+--- a/lisp/structural/discover.ss
++++ b/lisp/structural/discover.ss
+@@ -67,12 +67,9 @@
+      (list 'suffix-grid (cons 'dependencies (grid-dependencies p))
+            (cons 'overlaps (grid-overlaps p))
+            (list 'cell (grid-cell p))
+-           (cons 'max-reads-per-case (grid-demands p))
+-           (case (grid-schedule p)
+-             [(diagonal) '(storage single-diagonal scalar)]
+-             [(single-path) '(storage single-path no-table)]
+-             [else (list 'storage 'shorter-axis
+-                         (if (member '(1 1) (grid-dependencies p)) 'row+lag 'row))]))]
++           (if (grid-diagonal? p) '(storage single-diagonal scalar)
++               (list 'storage 'shorter-axis
++                     (if (member '(1 1) (grid-dependencies p)) 'row+lag 'row))))]
+     [(moving-index) (list 'moving-index (list 'shift (vector-ref p 2))
+                           (list 'key (vector-ref p 3)) (list 'weight (vector-ref p 4)) (vector-ref p 5))]
+     [(threshold) (list 'range (vector-ref p 2) (vector-ref p 3)
