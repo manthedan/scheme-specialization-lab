@@ -1,0 +1,12 @@
+(import (chezscheme))
+(load "lisp/core.ss")
+(load "lisp/machine.ss")
+(define result
+  (record-run (restore "out/runtime.img")
+              (lambda (op arg) (assert (eq? op 'trace)) arg)))
+(assert (equal? result '(22535 ((trace 22535 22535)))))
+(printf "Resumed inside a generated loop with the base interpreter. Only the final trace remained.~%")
+(define learned (cadr (restore "out/runtime-answer.img")))
+(define unseen (advance (apply-value learned '(37 37) '())))
+(assert (equal? unseen '(done 21968)))
+(printf "A saved answer function evaluated the unseen tuple (37 37) to 21968.~%")

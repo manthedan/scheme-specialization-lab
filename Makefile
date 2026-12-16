@@ -9,7 +9,7 @@ demo:
 	@$(SCHEME) --script demo.ss
 	@$(SCHEME) --script replay.ss
 
-test: demo worlds optimize upgrade pairs domains recursive structural collections challenges arena-test stress extra-test reflect research-test direct-test branches-test sudoku-test self-optimize
+test: demo worlds optimize upgrade pairs domains recursive structural collections challenges arena-test stress extra-test reflect research-test direct-test branches-test sudoku-test self-optimize runtime-test
 	@$(SCHEME) --script test.ss
 	@$(SCHEME) --script test-worlds.ss
 	@$(SCHEME) --script test-optimize.ss
@@ -173,6 +173,18 @@ self-optimize:
 	@mkdir -p out
 	@$(SCHEME) --script self-optimize.ss > out/self-optimize.txt
 	@cat out/self-optimize.txt
+
+.PHONY: runtime runtime-test runtime-repl
+runtime:
+	@$(SCHEME) --script runtime.ss
+
+runtime-test:
+	@mkdir -p out
+	@$(SCHEME) --script test-runtime.ss
+	@$(SCHEME) --script replay-runtime.ss
+
+runtime-repl:
+	@$(SCHEME) -q runtime-lab.ss
 
 .PHONY: paper-check
 paper-check: test report arena-first direct-compare
